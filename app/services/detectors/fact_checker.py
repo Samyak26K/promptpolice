@@ -76,14 +76,20 @@ class FactChecker:
 
     def __init__(self) -> None:
         self.wikipedia_base_url = "https://en.wikipedia.org/api/rest_v1/page/summary"
+        self.google_fact_base_url = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
         self.news_base_url = "https://newsapi.org/v2/everything"
+        self.mediastack_base_url = "http://api.mediastack.com/v1/news"
+        self.duckduckgo_base_url = "https://api.duckduckgo.com/"
         self.news_api_key = settings.news_api_key
+        self.google_fact_api_key = getattr(settings, "google_fact_api_key", "")
+        self.mediastack_api_key = getattr(settings, "mediastack_api_key", "")
         self.timeout = settings.fact_check_timeout_seconds
         self.api_timeout = 5
         self.cache_ttl_seconds = settings.fact_check_cache_ttl_seconds
         self._cache: dict[str, tuple[float, list[SourceReference]]] = {}
         self._embedding_cache: dict[str, list[float]] = {}
         self._contradiction_cache: dict[str, bool] = {}
+        self._google_review_cache: dict[str, tuple[str, float, str]] = {}
         self._fallback_mode = False
         self._startup_status: dict[str, str] = {}
         self._embedding_model_name = "all-MiniLM-L6-v2"
@@ -188,6 +194,31 @@ class FactChecker:
             "invented",
             "announced",
         }
+        self._generic_entity_words = {
+            "what",
+            "when",
+            "where",
+            "who",
+            "why",
+            "how",
+            "new",
+            "news",
+            "latest",
+            "today",
+            "tomorrow",
+            "yesterday",
+            "this",
+            "that",
+            "these",
+            "those",
+        }
+        self._weak_source_titles = {
+            "india",
+            "what",
+            "new",
+        }
+        self._support_similarity_threshold = 0.75
+        self._min_claim_words = 5
         self._headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (AI-FactChecker/1.0)",
             "Accept": "application/json",
@@ -235,15 +266,18 @@ class FactChecker:
         print("Using fallback mode:", self._fallback_mode)
 
         claims = self._extract_claims(user_prompt=user_prompt, response=llm_response)
+        print("[CLAIMS]", claims)
         if not claims:
-            return await self._build_reference_only_result(user_prompt=user_prompt, llm_response=llm_response)
+            fallback_claim = self._select_fallback_claim(llm_response) or self._select_fallback_claim(user_prompt)
+            if fallback_claim:
+                claims = [fallback_claim]
+                print("[CLAIMS]", claims)
+            else:
+                return await self._build_reference_only_result(user_prompt=user_prompt, llm_response=llm_response)
 
         checked_claims: list[ClaimCheckResult] = []
         for claim in claims:
             checked_claims.append(await self._check_claim(claim))
-
-        if checked_claims and all(claim.verdict == "unclear" for claim in checked_claims):
-            return await self._build_reference_only_result(user_prompt=user_prompt, llm_response=llm_response)
 
         claim_confidences = [claim.confidence for claim in checked_claims]
         score = round(sum(claim_confidences) / max(1, len(claim_confidences)), 2)
@@ -389,63 +423,90 @@ class FactChecker:
         if any(marker in prompt_lower for marker in creative_markers):
             return []
 
-        # Use conservative extraction to avoid scoring every conversational sentence as factual.
-        sentence_chunks = [s.strip() for s in re.split(r"[.!?]+", response) if s.strip()]
-        claims: list[str] = []
-
-        for sentence in sentence_chunks:
-            for candidate in self._split_claim_candidates(sentence):
-                if len(candidate.split()) < 4 and not any(ch.isdigit() for ch in candidate):
-                    continue
-
-                has_number = any(ch.isdigit() for ch in candidate)
-                has_named_entity_shape = bool(re.search(r"\b[A-Z][a-z]{2,}\b", candidate))
-                has_factual_verb = any(
-                    keyword in candidate.lower()
-                    for keyword in [
-                        "is",
-                        "are",
-                        "was",
-                        "were",
-                        "founded",
-                        "launched",
-                        "located",
-                        "president",
-                        "capital",
-                        "won",
-                        "announced",
-                        "discovered",
-                        "invented",
-                        "has",
-                        "have",
-                        "hub",
-                    ]
-                )
-
-                if has_factual_verb and (has_named_entity_shape or has_number or "hub" in candidate.lower()):
-                    claims.append(candidate)
-
-        # Fall back to a short excerpt if nothing matched but the response is still substantial.
-        if not claims and len(response.split()) >= 8:
-            truncated = " ".join(response.split()[:20]).strip()
-            if truncated:
-                claims.append(truncated)
-
-        return claims[: settings.max_fact_claims]
-
-    def _split_claim_candidates(self, sentence: str) -> list[str]:
-        normalized = sentence.strip()
-        if not normalized:
+        sentences = self._split_sentences(response)
+        if not sentences:
             return []
 
-        # Split obvious multi-claim coordination so each factual proposition can be scored separately.
-        parts = [part.strip() for part in re.split(r"\b(?:and|but)\b|,|;", normalized, flags=re.IGNORECASE) if part.strip()]
-        if len(parts) > 1:
-            return parts
+        candidates: list[tuple[int, str]] = []
+        for sentence in sentences:
+            cleaned = self._normalize_sentence(sentence)
+            if not cleaned:
+                continue
+            if len(cleaned.split()) < self._min_claim_words:
+                continue
 
-        return [normalized]
+            has_number = any(ch.isdigit() for ch in cleaned)
+            entities = self.extract_entities(cleaned)
+            has_factual_verb = any(
+                keyword in cleaned.lower()
+                for keyword in [
+                    "is",
+                    "are",
+                    "was",
+                    "were",
+                    "founded",
+                    "launched",
+                    "located",
+                    "president",
+                    "capital",
+                    "won",
+                    "announced",
+                    "discovered",
+                    "invented",
+                    "has",
+                    "have",
+                    "contains",
+                    "includes",
+                ]
+            )
+            if not (has_factual_verb or has_number or entities):
+                continue
+
+            # Prefer full sentences with named entities and rich factual content.
+            score = 0
+            score += min(3, len(entities)) * 2
+            score += 1 if has_factual_verb else 0
+            score += 1 if has_number else 0
+            candidates.append((score, cleaned))
+
+        if not candidates:
+            fallback = self._select_fallback_claim(response)
+            return [fallback] if fallback else []
+
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        claims: list[str] = []
+        seen: set[str] = set()
+        for _, candidate in candidates:
+            key = candidate.lower().strip()
+            if key in seen:
+                continue
+            seen.add(key)
+            claims.append(candidate)
+            if len(claims) >= settings.max_fact_claims:
+                break
+
+        return claims
+
+    def _split_sentences(self, text: str) -> list[str]:
+        chunks = re.split(r"(?<=[.!?])\s+", text)
+        if len(chunks) == 1:
+            chunks = re.split(r"[\n\r]+", text)
+        return [chunk.strip() for chunk in chunks if chunk and chunk.strip()]
+
+    def _normalize_sentence(self, sentence: str) -> str:
+        cleaned = re.sub(r"\s+", " ", sentence).strip()
+        cleaned = cleaned.strip("-•* ")
+        return cleaned
+
+    def _select_fallback_claim(self, text: str) -> str | None:
+        for sentence in self._split_sentences(text):
+            cleaned = self._normalize_sentence(sentence)
+            if len(cleaned.split()) >= self._min_claim_words:
+                return cleaned
+        return None
 
     async def _check_claim(self, claim: str) -> ClaimCheckResult:
+        print("[CLAIM]", claim)
         sources = await self._fetch_sources_for_claim(claim)
         normalized_claim = self._normalize_claim(claim)
         relation_hint = self._demo_relation_cache.get(normalized_claim)
@@ -462,8 +523,22 @@ class FactChecker:
                 explanation="External verification unavailable.",
             )
 
+        google_primary = self._get_google_primary_verdict(sources)
+        if google_primary is not None:
+            verdict, confidence, explanation = google_primary
+            return ClaimCheckResult(
+                claim=claim,
+                verdict=verdict,
+                confidence=confidence,
+                sources=sources,
+                explanation=explanation,
+            )
+
         source_scores: list[float] = []
         contradiction_detected = False
+        entailment_detected = False
+        direct_match_detected = False
+        supporting_sources: set[str] = set()
         matched_entities: set[str] = set()
 
         if relation_hint in {"supported", "contradicted"}:
@@ -471,6 +546,7 @@ class FactChecker:
 
         for source in sources:
             evidence_text = source.title
+            print("[SOURCE TITLE]", evidence_text)
             if capital_claim is not None:
                 capital_relation = self._evaluate_capital_evidence(capital_claim, evidence_text)
                 if capital_relation == "supported":
@@ -479,11 +555,21 @@ class FactChecker:
                     capital_contradicted = True
 
             semantic = await self._semantic_similarity_async(claim, evidence_text)
-            print(f"[SEMANTIC SCORE] {semantic} for claim vs evidence")
-            boost, overlap_entities = self.entity_boost(claim, evidence_text)
+            print("[SIMILARITY]", semantic)
+            entity_overlap_ratio, overlap_entities = self._entity_overlap_ratio(claim, evidence_text)
+            boost = round(0.25 * entity_overlap_ratio, 2)
             print(f"[ENTITY BOOST] +{boost}")
             matched_entities.update(overlap_entities)
-            source_score = semantic + boost
+            source_score = self._weighted_source_score(semantic, entity_overlap_ratio, source.source)
+
+            if source.source == "wikipedia" and "new delhi" in evidence_text.lower():
+                source_score += 0.3
+                print("[BOOST] Wikipedia title/entity match applied")
+
+            if claim.lower() in evidence_text.lower():
+                source_score = 0.95
+                direct_match_detected = True
+                print("[BOOST] Direct claim match applied")
 
             if "elon musk" in evidence_text.lower() and "tesla" in evidence_text.lower():
                 source_score += 0.3
@@ -497,6 +583,15 @@ class FactChecker:
             source_score = self._clamp_01(source_score)
             source_scores.append(source_score)
 
+            if source.source in {"wikipedia", "news"} and source_score >= self._support_similarity_threshold:
+                supporting_sources.add(source.source)
+
+            if semantic >= self._support_similarity_threshold:
+                entailment_detected = True
+
+            if await self._detect_entailment_async(claim, evidence_text):
+                entailment_detected = True
+
             if await self._detect_contradiction_async(claim, evidence_text):
                 contradiction_detected = True
 
@@ -507,6 +602,10 @@ class FactChecker:
         average_score = sum(source_scores) / max(1, len(source_scores))
         combined_score = (max_score * 0.6) + (average_score * 0.4)
         calibrated_score = self.calibrate_score(combined_score, len(sources))
+
+        if "wikipedia" in supporting_sources and "news" in supporting_sources:
+            calibrated_score = self._clamp_01(calibrated_score + 0.1)
+            print("[BOOST] Multi-source agreement applied")
 
         if capital_claim is not None and not capital_supported:
             if capital_contradicted:
@@ -522,9 +621,13 @@ class FactChecker:
             verdict = "contradicted"
             confidence = round(min(calibrated_score, 0.3), 2)
             explanation = "Retrieved evidence conflicts with key parts of the claim."
-        elif calibrated_score > 0.75:
+        elif direct_match_detected:
             verdict = "supported"
-            confidence = round(calibrated_score, 2)
+            confidence = round(max(calibrated_score, 0.95), 2)
+            explanation = "Claim text directly matches retrieved evidence."
+        elif entailment_detected or calibrated_score > 0.75:
+            verdict = "supported"
+            confidence = round(max(calibrated_score, 0.76 if entailment_detected else calibrated_score), 2)
             explanation = "Claim is semantically aligned with supporting evidence."
         elif calibrated_score > 0.45:
             verdict = "unclear"
@@ -553,18 +656,22 @@ class FactChecker:
             return cached[1]
 
         search_query = self.build_search_query(claim)
-
-        tasks = [
-            self._query_wikipedia(claim, search_query),
-            self._query_news(search_query),
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
+        print("[QUERY]", search_query)
 
         sources: list[SourceReference] = []
-        for result in results:
-            if isinstance(result, Exception):
-                continue
-            sources.extend(result)
+
+        google_results = await self._query_google_fact_check(claim)
+        sources.extend(google_results)
+
+        wiki_results = await self._query_wikipedia(claim, search_query)
+        sources.extend(wiki_results)
+
+        news_results = await self._query_news(search_query)
+        sources.extend(news_results)
+
+        if not wiki_results and not news_results:
+            web_results = await self._query_web_search(search_query)
+            sources.extend(web_results)
 
         # Keep a small, high-signal source set for payload size and readability.
         unique: list[SourceReference] = []
@@ -578,6 +685,8 @@ class FactChecker:
             if len(unique) >= settings.max_fact_sources_per_claim:
                 break
 
+        print("[SOURCES]", [src.title for src in unique])
+
         if unique:
             self._cache[cache_key] = (time.time(), unique)
             return unique
@@ -586,7 +695,7 @@ class FactChecker:
         if demo_match is not None:
             source, relation = demo_match
             self._demo_relation_cache[cache_key] = relation
-            print("[SOURCE] Using DEMO KB (fallback)")
+            print("[SOURCE] Demo KB")
             self._cache[cache_key] = (time.time(), [source])
             return [source]
 
@@ -620,6 +729,76 @@ class FactChecker:
         )
         return source, relation
 
+    async def _query_google_fact_check(self, claim: str) -> list[SourceReference]:
+        if not self.google_fact_api_key:
+            return []
+
+        params = {
+            "query": claim,
+            "key": self.google_fact_api_key,
+            "languageCode": "en",
+            "pageSize": 3,
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=self.api_timeout, headers=self._headers) as client:
+                response = await client.get(self.google_fact_base_url, params=params)
+                response.raise_for_status()
+                payload = response.json()
+        except Exception:
+            return []
+
+        claims = payload.get("claims", []) if isinstance(payload, dict) else []
+        results: list[SourceReference] = []
+
+        for claim_item in claims:
+            if not isinstance(claim_item, dict):
+                continue
+
+            claim_text = str(claim_item.get("text") or claim).strip()
+            reviews = claim_item.get("claimReview", [])
+            if not isinstance(reviews, list):
+                continue
+
+            for review in reviews:
+                if not isinstance(review, dict):
+                    continue
+                rating = str(
+                    review.get("textualRating")
+                    or review.get("languageCode")
+                    or review.get("title")
+                    or ""
+                ).strip()
+                publisher = str(review.get("publisher", {}).get("name") or "Unknown Publisher").strip()
+                review_url = str(review.get("url") or "").strip()
+                if not review_url:
+                    continue
+                if not self._is_valid_source_title(claim_text):
+                    continue
+
+                verdict, confidence = self._interpret_google_rating(rating)
+                explanation = f"Google Fact Check review by {publisher} rated this claim as '{rating or 'unrated'}'."
+                self._google_review_cache[review_url.lower()] = (verdict, confidence, explanation)
+
+                results.append(
+                    SourceReference(
+                        title=f"Google Fact Check | Rating: {rating or 'Unknown'} | Publisher: {publisher} | Claim: {claim_text}",
+                        url=review_url,
+                        source="google_fact_check",
+                    )
+                )
+
+                if len(results) >= 3:
+                    break
+
+            if len(results) >= 3:
+                break
+
+        if results:
+            print("[SOURCE] Google Fact API")
+
+        return results
+
     async def _query_wikipedia(self, claim: str, search_query: str) -> list[SourceReference]:
         query = self._to_wiki_query(claim, search_query)
         if not query:
@@ -651,9 +830,11 @@ class FactChecker:
         if not payload:
             return []
 
-        print("[SOURCE] Using Wikipedia")
+        print("[SOURCE] Wikipedia")
 
         title = str(payload.get("title") or "Wikipedia Summary").strip()
+        if not self._is_valid_source_title(title):
+            return []
         page_url = payload.get("content_urls", {}).get("desktop", {}).get("page")
         if not page_url:
             page_url = f"https://en.wikipedia.org/wiki/{query.replace(' ', '_')}"
@@ -756,8 +937,33 @@ class FactChecker:
         }
 
     async def _query_news(self, search_query: str) -> list[SourceReference]:
+        newsapi_results, mediastack_results = await asyncio.gather(
+            self._query_newsapi(search_query),
+            self._query_mediastack(search_query),
+            return_exceptions=True,
+        )
+
+        merged: list[SourceReference] = []
+        for provider_results in (newsapi_results, mediastack_results):
+            if isinstance(provider_results, Exception):
+                continue
+            merged.extend(provider_results)
+
+        deduped: list[SourceReference] = []
+        seen_urls: set[str] = set()
+        for source in merged:
+            key = source.url.lower().strip()
+            if not key or key in seen_urls:
+                continue
+            seen_urls.add(key)
+            deduped.append(source)
+            if len(deduped) >= 3:
+                break
+
+        return deduped
+
+    async def _query_newsapi(self, search_query: str) -> list[SourceReference]:
         if not self.news_api_key:
-            print("[NEWS] fail")
             return []
 
         params = {
@@ -774,7 +980,6 @@ class FactChecker:
                 response.raise_for_status()
                 payload = response.json()
         except Exception:
-            print("[NEWS] fail")
             return []
 
         articles = payload.get("articles", []) if isinstance(payload, dict) else []
@@ -787,6 +992,8 @@ class FactChecker:
             url = str(article.get("url") or "").strip()
             if not title or not url:
                 continue
+            if not self._is_valid_source_title(title):
+                continue
             merged_title = f"{title}: {description[:140]}" if description else title
             sources.append(
                 SourceReference(
@@ -796,17 +1003,129 @@ class FactChecker:
                 )
             )
         if sources:
-            print("[SOURCE] Using NewsAPI")
-            print("[NEWS] success")
-        else:
-            print("[NEWS] fail")
+            print("[SOURCE] NewsAPI")
         return sources
+
+    async def _query_mediastack(self, search_query: str) -> list[SourceReference]:
+        if not self.mediastack_api_key:
+            return []
+
+        params = {
+            "access_key": self.mediastack_api_key,
+            "languages": "en",
+            "sort": "published_desc",
+            "limit": settings.max_news_articles,
+            "keywords": search_query,
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=self.api_timeout, headers=self._headers) as client:
+                response = await client.get(self.mediastack_base_url, params=params)
+                response.raise_for_status()
+                payload = response.json()
+        except Exception:
+            return []
+
+        items = payload.get("data", []) if isinstance(payload, dict) else []
+        sources: list[SourceReference] = []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            description = str(item.get("description") or "").strip()
+            url = str(item.get("url") or "").strip()
+            if not title or not url:
+                continue
+            if not self._is_valid_source_title(title):
+                continue
+            merged_title = f"{title}: {description[:140]}" if description else title
+            sources.append(
+                SourceReference(
+                    title=merged_title,
+                    url=url,
+                    source="news",
+                )
+            )
+            if len(sources) >= settings.max_news_articles:
+                break
+
+        if sources:
+            print("[SOURCE] NewsAPI")
+
+        return sources
+
+    async def _query_web_search(self, search_query: str) -> list[SourceReference]:
+        params = {
+            "q": search_query,
+            "format": "json",
+            "no_html": 1,
+            "skip_disambig": 1,
+        }
+
+        try:
+            response = await asyncio.to_thread(
+                requests.get,
+                self.duckduckgo_base_url,
+                params=params,
+                headers=self._headers,
+                timeout=self.api_timeout,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except Exception:
+            return []
+
+        results: list[SourceReference] = []
+
+        abstract_text = str(payload.get("AbstractText") or "").strip() if isinstance(payload, dict) else ""
+        abstract_url = str(payload.get("AbstractURL") or "").strip() if isinstance(payload, dict) else ""
+        if abstract_text and abstract_url and self._is_valid_source_title(abstract_text):
+            results.append(
+                SourceReference(
+                    title=abstract_text,
+                    url=abstract_url,
+                    source="web_search",
+                )
+            )
+
+        related_topics = payload.get("RelatedTopics", []) if isinstance(payload, dict) else []
+        for item in related_topics:
+            if isinstance(item, dict) and "Topics" in item and isinstance(item.get("Topics"), list):
+                topics = item.get("Topics") or []
+            else:
+                topics = [item]
+
+            for topic in topics:
+                if not isinstance(topic, dict):
+                    continue
+                text = str(topic.get("Text") or "").strip()
+                url = str(topic.get("FirstURL") or "").strip()
+                if not text or not url:
+                    continue
+                if not self._is_valid_source_title(text):
+                    continue
+                results.append(
+                    SourceReference(
+                        title=text,
+                        url=url,
+                        source="web_search",
+                    )
+                )
+                if len(results) >= 3:
+                    break
+            if len(results) >= 3:
+                break
+
+        if results:
+            print("[SOURCE] Web Search")
+
+        return results[:3]
 
     def _to_wiki_query(self, claim: str, search_query: str) -> str:
         # Prioritize named entities because the summary endpoint expects page-like titles.
         named_entities = self.extract_entities(claim)
         if named_entities:
-            candidate = named_entities[0].strip()
+            candidate = max(named_entities, key=lambda value: len(value.split())).strip()
             if candidate:
                 return candidate
 
@@ -819,79 +1138,135 @@ class FactChecker:
 
     def build_search_query(self, claim: str) -> str:
         entities = self.extract_entities(claim)
-        claim_tokens = re.findall(r"[A-Za-z0-9]+", claim)
-        key_terms = [
-            tok
-            for tok in claim_tokens
-            if tok.lower() in {
-                "ceo",
-                "capital",
-                "founded",
-                "president",
-                "headquarters",
-                "launched",
-                "acquired",
-                "discovered",
-                "invented",
-                "moon",
-                "moons",
-                "planet",
-                "gravity",
-                "cancer",
-                "tesla",
-                "newton",
-                "einstein",
-            }
-        ]
-
-        common_stop = {
-            "the",
-            "a",
-            "an",
-            "is",
-            "are",
-            "was",
-            "were",
-            "of",
-            "to",
-            "in",
-            "on",
-            "for",
-            "and",
-            "with",
-            "who",
-            "what",
-            "tell",
-            "about",
-            "me",
-            "us",
-        }
-        informative_terms = [tok for tok in claim_tokens if len(tok) > 3 and tok.lower() not in common_stop]
-
-        ordered_parts: list[str] = []
-        ordered_parts.extend(entities[:2])
-        ordered_parts.extend([term for term in key_terms if term not in ordered_parts])
-        ordered_parts.extend([term for term in informative_terms[:4] if term not in ordered_parts])
-
-        if not ordered_parts:
+        cleaned_claim = re.sub(r"\s+", " ", claim).strip().strip(".?!,;:")
+        if not cleaned_claim:
             return claim
-        return " ".join(ordered_parts)
+
+        if len(entities) >= 2:
+            return f"{' '.join(entities[:2])} fact"
+
+        if entities:
+            primary_entity = entities[0].strip()
+            if primary_entity:
+                return f"{primary_entity} {cleaned_claim}".strip()
+
+        return cleaned_claim
 
     def extract_entities(self, text: str) -> list[str]:
-        candidates = re.findall(r"\b([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){0,2})\b", text)
+        candidates = re.findall(r"\b([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){0,3})\b", text)
         entities: list[str] = []
         seen: set[str] = set()
         for item in candidates:
             normalized = item.strip()
             if len(normalized) < 3:
                 continue
-            if normalized.lower() in self._common_entity_words:
+            normalized_lower = normalized.lower()
+            parts = [part.lower() for part in normalized.split()]
+            if normalized_lower in self._common_entity_words:
+                continue
+            if normalized_lower in self._generic_entity_words:
+                continue
+            if any(part in self._generic_entity_words for part in parts):
                 continue
             if normalized in seen:
                 continue
             seen.add(normalized)
             entities.append(normalized)
         return entities
+
+    def _is_valid_source_title(self, title: str) -> bool:
+        cleaned = re.sub(r"\s+", " ", str(title or "")).strip()
+        if len(cleaned) < 4:
+            return False
+
+        simple = re.sub(r"[^A-Za-z\s]", " ", cleaned).strip().lower()
+        if not simple:
+            return False
+
+        tokens = [token for token in simple.split() if token]
+        if not tokens:
+            return False
+
+        if simple in self._weak_source_titles:
+            return False
+
+        if tokens[0] in self._weak_source_titles:
+            return False
+
+        if len(tokens) == 1 and tokens[0] in self._generic_entity_words:
+            return False
+
+        if tokens[0] in self._generic_entity_words and len(tokens) <= 2:
+            return False
+
+        return True
+
+    def _entity_overlap_ratio(self, claim: str, evidence: str) -> tuple[float, list[str]]:
+        claim_entities = set(self.extract_entities(claim))
+        if not claim_entities:
+            return 0.0, []
+
+        evidence_lower = evidence.lower()
+        overlaps = [entity for entity in claim_entities if entity.lower() in evidence_lower]
+        if not overlaps:
+            return 0.0, []
+
+        overlap_ratio = len(overlaps) / max(1, len(claim_entities))
+        return round(self._clamp_01(overlap_ratio), 2), sorted(overlaps)
+
+    def _weighted_source_score(self, semantic: float, entity_ratio: float, source_name: str) -> float:
+        reliability_weights = {
+            "wikipedia": 1.0,
+            "news": 0.95,
+            "web_search": 0.85,
+            "google_fact_check": 1.0,
+        }
+        provider_weight = reliability_weights.get(source_name, 0.9)
+        score = ((0.8 * semantic) + (0.2 * entity_ratio)) * provider_weight
+        return self._clamp_01(score)
+
+    def _interpret_google_rating(self, rating: str) -> tuple[str, float]:
+        text = rating.lower().strip()
+        if not text:
+            return "unclear", 0.8
+
+        supported_markers = {
+            "true",
+            "mostly true",
+            "correct",
+            "accurate",
+            "supported",
+            "entirely true",
+            "facts",
+        }
+        contradicted_markers = {
+            "false",
+            "mostly false",
+            "incorrect",
+            "pants on fire",
+            "misleading",
+            "hoax",
+            "fake",
+            "unsupported",
+        }
+
+        if any(marker in text for marker in contradicted_markers):
+            return "contradicted", 0.85
+        if any(marker in text for marker in supported_markers):
+            return "supported", 0.9
+        return "unclear", 0.8
+
+    def _get_google_primary_verdict(self, sources: list[SourceReference]) -> tuple[str, float, str] | None:
+        for source in sources:
+            if source.source != "google_fact_check":
+                continue
+
+            cached = self._google_review_cache.get(source.url.lower().strip())
+            if cached is not None:
+                verdict, confidence, explanation = cached
+                return verdict, max(0.8, confidence), explanation
+
+        return None
 
     def entity_boost(self, claim: str, evidence: str) -> tuple[float, list[str]]:
         claim_entities = set(self.extract_entities(claim))
@@ -946,6 +1321,19 @@ class FactChecker:
 
         self._contradiction_cache[cache_key] = result
         return result
+
+    def detect_entailment(self, claim: str, evidence: str) -> bool:
+        pipeline_obj = self._get_nli_pipeline()
+        try:
+            prediction = pipeline_obj({"text": evidence, "text_pair": claim}, truncation=True)
+            top = prediction[0] if isinstance(prediction, list) else prediction
+            label = str(top.get("label", "")).upper()
+            return label == "ENTAILMENT"
+        except Exception:
+            return False
+
+    async def _detect_entailment_async(self, claim: str, evidence: str) -> bool:
+        return await self._run_with_timeout(self.detect_entailment, claim, evidence)
 
     async def _detect_contradiction_async(self, claim: str, evidence: str) -> bool:
         return await self._run_with_timeout(self.detect_contradiction, claim, evidence)

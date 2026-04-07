@@ -1365,7 +1365,7 @@ function renderResult(result) {
     lines.push(`PII categories: ${result.detectors.pii.categories.join(", ")}`);
   }
   if (factCheck?.mode === "reference_only") {
-    lines.push(factCheck?.message || "Reference-only mode: no fact score was produced.");
+    lines.push(factCheck?.message || "Reference-only mode: fact score estimated from available references.");
   } else if (Array.isArray(factCheck?.claims) && factCheck.claims.length > 0) {
     lines.push(`Fact claims extracted: ${factCheck.claims.length}`);
   }

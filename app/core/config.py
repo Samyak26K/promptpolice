@@ -15,7 +15,9 @@ if not ENV_FILE.exists():
                 "OLLAMA_BASE_URL=http://localhost:11434",
                 "OLLAMA_MODEL=llama3:8b",
                 "REQUEST_TIMEOUT_SECONDS=40",
+                "GOOGLE_FACT_API_KEY=",
                 "NEWS_API_KEY=your_api_key_here",
+                "MEDIASTACK_API_KEY=",
                 "FACT_CHECK_TIMEOUT_SECONDS=12",
                 "FACT_CHECK_CACHE_TTL_SECONDS=600",
                 "MAX_FACT_CLAIMS=5",
@@ -41,7 +43,9 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3:8b"
     request_timeout_seconds: int = 40
 
+    google_fact_api_key: str = ""
     news_api_key: str = ""
+    mediastack_api_key: str = ""
     fact_check_timeout_seconds: int = 12
     fact_check_cache_ttl_seconds: int = 600
     max_fact_claims: int = 5

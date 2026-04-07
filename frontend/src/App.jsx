@@ -42,15 +42,19 @@ function riskMeta(risk) {
 function factStatusMeta(factCheck) {
   const score = Number(factCheck?.score ?? 0);
   const normalizedStatus = String(factCheck?.status || "").toLowerCase();
-  const normalizedMode = String(factCheck?.mode || "").toLowerCase();
 
   if (normalizedStatus === "contradictory" || score < 0.4) {
     return { label: "Unverified", classes: "border-rose-500/40 bg-rose-500/10 text-rose-300" };
   }
-  if (score > 0.75 && normalizedMode !== "reference_only") {
+  if (score > 0.75) {
     return { label: "Verified", classes: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300" };
   }
   return { label: "Partial", classes: "border-amber-500/30 bg-amber-500/10 text-amber-300" };
+}
+
+function toPercent(score) {
+  const normalized = Math.max(0, Math.min(1, Number(score ?? 0)));
+  return Math.round(normalized * 100);
 }
 
 function factSourceBadges(factCheck) {
@@ -59,6 +63,42 @@ function factSourceBadges(factCheck) {
     : ["Wikipedia", "News", "Web", "AI"];
 
   return labels.slice(0, 5).map((label) => String(label || "").trim()).filter(Boolean);
+}
+
+function factVerificationSummary(factCheck, factStatusLabel) {
+  const mode = String(factCheck?.mode || "").toLowerCase();
+  const label = String(factStatusLabel || "").toLowerCase();
+
+  if (mode === "reference_only") {
+    const scorePercent = toPercent(factCheck?.score);
+    return {
+      text: `Reference-only mode: score estimated from available references (${scorePercent}%).`,
+      footer: "Info: reference-backed estimate from Wikipedia/News",
+      footerClass: "text-amber-300",
+    };
+  }
+
+  if (label === "verified") {
+    return {
+      text: "Claims validated across sources.",
+      footer: "✔ Claims validated across sources",
+      footerClass: "text-emerald-300",
+    };
+  }
+
+  if (label === "partial") {
+    return {
+      text: "Claims partially validated across sources.",
+      footer: "⚠ Partial cross-source validation",
+      footerClass: "text-amber-300",
+    };
+  }
+
+  return {
+    text: "Claims could not be fully validated across sources.",
+    footer: "✖ Validation confidence is low",
+    footerClass: "text-rose-300",
+  };
 }
 
 function BrainIcon() {
@@ -343,6 +383,10 @@ export default function App() {
   const currentRisk = useMemo(() => riskMeta(result?.risk || "Low"), [result]);
   const currentFactStatus = useMemo(() => factStatusMeta(result?.factCheck || {}), [result]);
   const currentFactBadges = useMemo(() => factSourceBadges(result?.factCheck), [result]);
+  const currentFactSummary = useMemo(
+    () => factVerificationSummary(result?.factCheck || {}, currentFactStatus.label),
+    [result, currentFactStatus.label]
+  );
   const relevanceNote = result?.alignmentNote || "";
 
   useEffect(() => {
@@ -437,10 +481,9 @@ export default function App() {
       const pii = Boolean(data?.detectors?.pii?.flag);
       const rawFactCheck = data?.detectors?.fact_check || {};
       const factMode = String(rawFactCheck?.mode || "standard");
-      const isReferenceOnly = factMode === "reference_only";
-      const factScore = isReferenceOnly
+      const factScore = rawFactCheck?.score == null
         ? null
-        : Number(rawFactCheck?.score ?? 0.5);
+        : Math.max(0, Math.min(1, Number(rawFactCheck.score)));
       const factStatus = String(rawFactCheck?.status || "unverified");
       const factClaims = Array.isArray(rawFactCheck?.claims)
         ? rawFactCheck.claims
@@ -475,7 +518,7 @@ export default function App() {
         relevanceScore: Math.round(relevanceScore * 100),
         risk,
         factCheck: {
-          score: factScore === null ? null : Math.round(factScore * 100),
+          score: factScore,
           status: factStatus,
           mode: factMode,
           references: factReferences,
@@ -744,7 +787,7 @@ export default function App() {
                     <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/50 p-4">
                       <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Multi-source verification</p>
                       <p className="mt-2 text-sm text-slate-300">
-                        {result.factCheck?.reasoning || "Claims validated across sources."}
+                        {result.factCheck?.reasoning || currentFactSummary.text}
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         {currentFactBadges.map((label) => (
@@ -753,7 +796,12 @@ export default function App() {
                           </span>
                         ))}
                       </div>
-                      <p className="mt-3 text-xs text-emerald-300">✔ Claims validated across sources</p>
+                      <p className={"mt-3 text-xs " + currentFactSummary.footerClass}>{currentFactSummary.footer}</p>
+                    </div>
+
+                    <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/50 p-3">
+                      <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Fact Score</p>
+                      <p className="mt-1 text-2xl font-bold text-white">{toPercent(result.factCheck?.score)}%</p>
                     </div>
 
                     {result.factCheck?.mode === "reference_only" ? (
@@ -786,11 +834,6 @@ export default function App() {
                       </div>
                     ) : (
                       <>
-                        <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/50 p-3">
-                          <p className="text-xs uppercase tracking-[0.2em] text-slate-400">Fact Score</p>
-                          <p className="mt-1 text-2xl font-bold text-white">{result.factCheck?.score ?? 0}%</p>
-                        </div>
-
                         {result.factCheck?.claims?.length ? (
                           <div className="mt-4 space-y-3">
                             {result.factCheck.claims.map((item, idx) => (

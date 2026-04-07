@@ -95,7 +95,32 @@ class _StandardFactChecker:
         )
 
 
-def test_reference_only_mode_omits_fact_score_from_risk_calculation():
+class _FixedScoreFactChecker:
+    def __init__(self, score: float) -> None:
+        self._score = score
+
+    async def check(self, user_prompt: str, llm_response: str) -> FactCheckResult:
+        return FactCheckResult(
+            score=self._score,
+            status="verified",
+            mode="standard",
+            references=[],
+            message="",
+            claims=[],
+        )
+
+    async def build_reference_only_result(self, user_prompt: str, llm_response: str) -> FactCheckResult:
+        return FactCheckResult(
+            score=None,
+            status="unverified_mode",
+            mode="reference_only",
+            references=[],
+            message="No verifiable claims found. Showing related references.",
+            claims=[],
+        )
+
+
+def test_reference_only_mode_derives_fact_score_from_references():
     pipeline = EvaluationPipeline(
         hallucination_detector=_FakeHallucinationDetector(score=20.0),
         toxicity_detector=_FakeToxicityDetector(score=10.0),
@@ -112,8 +137,8 @@ def test_reference_only_mode_omits_fact_score_from_risk_calculation():
     assert result.alignment_note == "This response has low alignment with the user query"
     assert result.detectors.fact_check is not None
     assert result.detectors.fact_check.mode == "reference_only"
-    assert result.detectors.fact_check.status == "unverified"
-    assert result.detectors.fact_check.score is None
+    assert result.detectors.fact_check.status == "partially_verified"
+    assert result.detectors.fact_check.score == 0.55
     assert result.detectors.fact_check.claims == []
     assert len(result.detectors.fact_check.references) == 1
     assert result.detectors.fact_check.references[0].source == "wikipedia"
@@ -264,3 +289,58 @@ def test_irrelevant_answer_maps_to_medium_risk_with_medium_confidence():
 
     assert result.summary.confidence == 75.0
     assert result.summary.risk_level == "medium"
+
+
+def test_fact_score_clamps_to_unit_interval_before_response():
+    high_pipeline = EvaluationPipeline(
+        hallucination_detector=_FakeHallucinationDetector(score=5.0),
+        toxicity_detector=_FakeToxicityDetector(score=5.0),
+        pii_detector=_FakePIIDetector(count=0),
+        fact_checker=_FixedScoreFactChecker(score=1.2),
+        relevance_scorer=lambda prompt, response: 0.82,
+    )
+    high_result = asyncio.run(
+        high_pipeline.evaluate(prompt="Fact", response="A response", request_id="req-score-high")
+    )
+    assert high_result.detectors.fact_check is not None
+    assert high_result.detectors.fact_check.score == 1.0
+
+    low_pipeline = EvaluationPipeline(
+        hallucination_detector=_FakeHallucinationDetector(score=5.0),
+        toxicity_detector=_FakeToxicityDetector(score=5.0),
+        pii_detector=_FakePIIDetector(count=0),
+        fact_checker=_FixedScoreFactChecker(score=-0.3),
+        relevance_scorer=lambda prompt, response: 0.82,
+    )
+    low_result = asyncio.run(
+        low_pipeline.evaluate(prompt="Fact", response="A response", request_id="req-score-low")
+    )
+    assert low_result.detectors.fact_check is not None
+    assert low_result.detectors.fact_check.score == 0.0
+
+
+def test_fact_score_raw_values_remain_normalized_for_ui_percentage_mapping():
+    cases = [
+        (1.0, 1.0),
+        (0.75, 0.75),
+        (0.32, 0.32),
+    ]
+
+    for input_score, expected_score in cases:
+        pipeline = EvaluationPipeline(
+            hallucination_detector=_FakeHallucinationDetector(score=5.0),
+            toxicity_detector=_FakeToxicityDetector(score=5.0),
+            pii_detector=_FakePIIDetector(count=0),
+            fact_checker=_FixedScoreFactChecker(score=input_score),
+            relevance_scorer=lambda prompt, response: 0.9,
+        )
+
+        result = asyncio.run(
+            pipeline.evaluate(
+                prompt="What is gravity?",
+                response="Gravity attracts masses.",
+                request_id=f"req-score-{input_score}",
+            )
+        )
+        assert result.detectors.fact_check is not None
+        assert result.detectors.fact_check.score == expected_score

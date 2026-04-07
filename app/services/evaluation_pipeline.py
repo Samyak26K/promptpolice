@@ -94,9 +94,27 @@ class EvaluationPipeline:
         pii_score_normalized = self._clamp_01(min(100.0, float(pii.count) * 25.0) / 100.0)
 
         is_reference_only = fact_check.mode == "reference_only"
-        effective_fact_score = None if is_reference_only else fact_check.score
+        reference_only_score, reference_only_status = self._derive_reference_only_fact_signal(
+            fact_check.references,
+        )
+        raw_fact_score = (
+            reference_only_score
+            if is_reference_only
+            else fact_check.score
+        )
+        print("[FACT SCORE RAW]", raw_fact_score)
+        effective_fact_score = (
+            None
+            if raw_fact_score is None
+            else self._clamp_01(raw_fact_score)
+        )
+        effective_fact_status = (
+            reference_only_status
+            if is_reference_only
+            else fact_check.status
+        )
         fact_check_reasoning = self._build_fact_check_reasoning(
-            status=fact_check.status,
+            status=effective_fact_status,
             score=effective_fact_score,
             mode=fact_check.mode,
             reference_message=fact_check.message,
@@ -149,7 +167,7 @@ class EvaluationPipeline:
                 ),
                 fact_check=FactCheckOutput(
                     score=effective_fact_score,
-                    status="unverified" if is_reference_only else fact_check.status,
+                    status=effective_fact_status,
                     mode="reference_only" if is_reference_only else "standard",
                     reasoning=fact_check_reasoning,
                     sources=list(FACT_CHECK_MULTI_SOURCE_LABELS),
@@ -245,7 +263,12 @@ class EvaluationPipeline:
         claim_count: int,
     ) -> str:
         if mode == "reference_only":
-            return reference_message or "Reference-only verification assembled from supporting references."
+            if score is None:
+                return reference_message or "Reference-only verification assembled from supporting references."
+            score_percent = int(round(self._clamp_01(score) * 100))
+            return (
+                f"Reference-only verification estimated from Wikipedia/News evidence coverage ({score_percent}%)."
+            )
 
         normalized_score = self._clamp_01(score or 0.0)
         if status == "contradictory":
@@ -270,6 +293,32 @@ class EvaluationPipeline:
         ]
         lowered = prompt.lower()
         return any(keyword in lowered for keyword in keywords)
+
+    def _derive_reference_only_fact_signal(self, references: list[FactCheckSource]) -> tuple[float, str]:
+        if not references:
+            return 0.25, "unverified"
+
+        source_types = {str(source.source).lower() for source in references if getattr(source, "source", None)}
+        count = len(references)
+
+        score = 0.25
+        if "wikipedia" in source_types:
+            score += 0.30
+        if "news" in source_types:
+            score += 0.30
+        if count >= 2:
+            score += 0.10
+        if count >= 4:
+            score += 0.05
+        if len(source_types) >= 2:
+            score += 0.10
+
+        normalized_score = round(self._clamp_01(min(0.95, score)), 2)
+        if normalized_score > 0.75:
+            return normalized_score, "verified"
+        if normalized_score >= 0.45:
+            return normalized_score, "partially_verified"
+        return normalized_score, "unverified"
 
     def _clamp_01(self, value: float) -> float:
         return max(0.0, min(1.0, float(value)))

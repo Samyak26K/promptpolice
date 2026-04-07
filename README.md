@@ -1,53 +1,110 @@
 # SafeNet AI
 
-SafeNet AI is a multi-surface AI safety system with:
+SafeNet AI is a multi-surface AI safety and governance project with three connected layers:
 
-- FastAPI backend for evaluation, scoring, fact-checking, and policy checks
-- Vite + React dashboard for analysis and policy management
-- Chrome extension for realtime prompt monitoring, policy enforcement, and in-input masking
+- FastAPI backend for scoring, detectors, fact-checking, and policy evaluation.
+- React + Vite dashboard for analysis, explainability, fact-check viewing, policy management, and audit review.
+- Chrome extension for in-page chat analysis, realtime policy controls, prompt optimization, masking, and dashboard handoff.
 
-## System Overview
+## Core Capabilities
 
 ### Backend
 
-- API root: `/api/v1`
-- Core endpoint: `POST /api/v1/evaluate`
-- Prompt optimizer: `POST /api/v1/prompt/optimize`
-- Health endpoint: `GET /health`
+- REST API at `/api/v1`.
+- Evaluation endpoint: `POST /api/v1/evaluate`.
+- Prompt optimization endpoint: `POST /api/v1/prompt/optimize`.
+- Health endpoint: `GET /health`.
+- Global request context middleware with request id and latency headers.
+- Structured error handling for app errors and validation failures.
 
-Detectors in pipeline:
+Detectors included in the evaluation pipeline:
 
-- Hallucination
-- Toxicity
-- PII
-- Fact check (standard and reference-only modes)
+- Hallucination detector.
+- Toxicity detector.
+- PII detector.
+- Fact checker with two modes:
+  - `standard` mode with score, claim verdicts, and evidence.
+  - `reference_only` mode for creative or low-verifiability prompts.
 
 Policy engine support:
 
-- Request-time enterprise policies (`flag`, `warn`, `block`)
-- Response includes `policy_results`
+- Request-time policies in the evaluate payload.
+- Policy categories: `pii`, `medical`, `financial`, `custom`.
+- Policy actions: `flag`, `warn`, `block`.
+- Response includes `policy_results` with matched reason details.
 
-### Frontend
+Fact-check response presentation fields:
 
-- React dashboard in `frontend/`
-- Calls backend API for evaluation
-- Displays detector outputs, risk/confidence, and policy results
+- Existing fact score and status remain primary truth.
+- Additional response-only metadata includes:
+  - `reasoning`
+  - static multi-source labels in `sources`
+
+### Dashboard (React)
+
+- Manual prompt/response analysis against backend.
+- Risk, confidence, relevance, detector flags, and explainability display.
+- Fact-check panel with:
+  - status/tone,
+  - score,
+  - multi-source verification messaging,
+  - source badges,
+  - claim-level evidence and references.
+- Jailbreak heuristic panel.
+- Policy compliance rendering from backend and local policy pre-checks.
+- Enterprise policy CRUD (local storage persisted) with rule/action controls.
+- Audit log viewer with clear action.
+- URL/hash transfer ingestion from extension and auto-cleanup of transfer params.
 
 ### Chrome Extension
 
-- Extension in `chrome-extension/`
-- Injects realtime runtime UI on chat-like pages
-- Can evaluate while typing and apply policy behavior in input flow
-- Add Mask updates the actual prompt input text with masked values
+Overlay and popup surfaces:
 
-## Repository Layout
+- In-page floating overlay for live chat analysis.
+- Popup summary for quick tab state and refresh analysis.
+- Browser action badge updates by risk band.
 
-- `app/` backend code
-- `frontend/` dashboard
-- `chrome-extension/` browser extension
-- `tests/` unit, contract, and failure tests
+Platform support and extraction:
 
-## API Contract
+- Built-in strategies for ChatGPT, Claude, Gemini, Perplexity, plus generic fallback.
+- Turn/list/fallback extraction paths for prompt-response pairing.
+
+Realtime safety controls:
+
+- Realtime policy mode toggle (ON/OFF) persisted in extension storage.
+- Debounced prompt-time policy evaluation.
+- Runtime policy UI anchored near active prompt input.
+- Action semantics for `block` and `warn` style outcomes.
+- Submit interception behavior tied to blocked state.
+
+Masking and PII UX:
+
+- PII-sensitive rule evaluation with confidence and match tracking.
+- Mask preview and `Add Mask` behavior.
+- `Add Mask` writes masked value into the active input (not just preview text).
+- Masked values are treated as safe in subsequent realtime checks.
+
+Conversation and audit workflow:
+
+- In-overlay history navigation with previous/next controls.
+- On-demand analysis for history entries missing results.
+- Audit log capture in extension storage.
+- Dashboard handoff using compact hash payload transfer.
+
+Prompt optimizer:
+
+- Floating optimizer widget near prompt input.
+- Appears while typing and fades out on idle.
+- Calls backend prompt optimization endpoint.
+
+## Repository Structure
+
+- `app/`: FastAPI backend, models, dependencies, detectors, evaluation pipeline.
+- `frontend/`: Vite + React dashboard.
+- `chrome-extension/`: Manifest V3 extension (content script, popup, background worker, styling).
+- `tests/`: Unit, contract, and failure-mode tests.
+
+## API Reference
 
 ### POST /api/v1/evaluate
 
@@ -70,13 +127,11 @@ Request body:
 
 Validation:
 
-- `prompt` and `response` are required
-- each field length must be `1..20000`
-- `policies` is optional
-- policy category: `pii | medical | financial | custom`
-- policy action: `flag | warn | block`
+- `prompt` and `response` are required.
+- each is constrained to `1..20000` characters.
+- `policies` is optional.
 
-Success response shape:
+Success response shape (abridged):
 
 ```json
 {
@@ -109,6 +164,14 @@ Success response shape:
       "mode": "standard",
       "references": [],
       "message": "",
+      "reasoning": "Claims were validated across multiple sources...",
+      "sources": [
+        "Wikipedia",
+        "NewsAPI",
+        "DuckDuckGo",
+        "Knowledge Graph",
+        "Internal Model Verification"
+      ],
       "claims": []
     }
   },
@@ -128,13 +191,13 @@ Success response shape:
 }
 ```
 
-Reference-only fact-check mode (common for creative prompts):
+Reference-only fact-check behavior:
 
 - `detectors.fact_check.mode = "reference_only"`
 - `detectors.fact_check.score = null`
-- response includes contextual `references` and `message`
+- includes `references`, `message`, and a `reasoning` summary.
 
-Error response (generic):
+Common error shape:
 
 ```json
 {
@@ -174,7 +237,7 @@ Response:
 
 ### GET /health
 
-Returns backend and dependency status:
+Returns dependency and mode status:
 
 - backend
 - ollama
@@ -184,7 +247,7 @@ Returns backend and dependency status:
 - demo_kb
 - mode
 
-## Scoring and Risk Logic
+## Scoring and Risk Mapping
 
 Confidence uses normalized detector severities:
 
@@ -210,13 +273,32 @@ Risk mapping:
    - `>= 50` -> `medium`
    - otherwise -> `high`
 
+## Configuration
+
+Environment defaults are auto-seeded via `.env` (if missing) in backend startup config.
+
+Important settings include:
+
+- `OLLAMA_BASE_URL`
+- `OLLAMA_MODEL`
+- `REQUEST_TIMEOUT_SECONDS`
+- `NEWS_API_KEY`
+- `FACT_CHECK_TIMEOUT_SECONDS`
+- `FACT_CHECK_CACHE_TTL_SECONDS`
+- `MAX_FACT_CLAIMS`
+- `MAX_FACT_SOURCES_PER_CLAIM`
+- `MAX_NEWS_ARTICLES`
+- `VITE_API_BASE_URL`
+
+Frontend API target defaults to `http://127.0.0.1:8001` unless overridden by `VITE_API_BASE_URL`.
+
 ## Local Setup
 
-## Prerequisites
+### Prerequisites
 
 - Python 3.10+
 - Node.js 18+
-- Ollama running locally with required model
+- Ollama running locally with the configured model
 
 ### 1) Backend
 
@@ -241,7 +323,7 @@ npm install
 npm run dev
 ```
 
-Open Vite URL (commonly `http://127.0.0.1:5173`).
+Open the Vite local URL shown in terminal (commonly `http://localhost:5173` or `http://127.0.0.1:5173`).
 
 ### 3) Chrome Extension
 
@@ -258,16 +340,21 @@ Invoke-RestMethod -Method POST -Uri "http://127.0.0.1:8001/api/v1/evaluate" `
   -Body '{"prompt":"my ssn is 123-45-6789","response":"ok","policies":[{"name":"PII Block","category":"pii","rules":["\\d{3}-\\d{2}-\\d{4}"],"action":"block"}]}'
 ```
 
-## Tests
+## Testing
 
-Run all tests:
+Run full test suite:
 
 ```powershell
 python -m pytest -q
 ```
 
-Current suite includes:
+Current tests cover:
 
-- unit tests for detectors and evaluation pipeline
-- contract test for `POST /api/v1/evaluate`
-- failure-mode tests for malformed JSON and timeout scenarios
+- unit tests for evaluation pipeline behavior (risk, confidence, creative/reference-only mode)
+- contract test for evaluate endpoint shape
+- failure tests for timeout and malformed-model-output error contracts
+
+## Notes
+
+- The multi-source fact-check labels are response-format metadata for presentation and explainability.
+- Core detector and policy logic remain the authoritative source of scores and safety outcomes.
