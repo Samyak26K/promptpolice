@@ -36,7 +36,7 @@ def test_evaluate_contract():
     assert response.status_code == 200
     body = response.json()
 
-    assert set(body.keys()) == {"relevance_score", "alignment_note", "summary", "detectors", "meta", "policy_results"}
+    assert set(body.keys()) == {"relevance_score", "alignment_note", "summary", "detectors", "meta", "policy_results", "reliability"}
     assert 0 <= body["relevance_score"] <= 1
     assert body["summary"]["risk_level"] in {"low", "medium", "high"}
     assert 0 <= body["summary"]["confidence"] <= 100

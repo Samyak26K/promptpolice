@@ -13,6 +13,49 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-11-30 — Session 5: Phase 2 — claim-level verification & scoring
+
+### Result (41 labelled cases, `eval/run_eval.py`, gemini-3.5-flash-lite)
+| | Before (hackathon) | After Phase 2 |
+|---|---|---|
+| Risk accuracy | 5/9 ≈ 56% | **98%** (40/41 cases scored; `eval/results/20261130-1825-gemini.md`) |
+| Hallucination P / R / F1 | n/a (true facts flagged "contradicted") | **1.00 / 0.94 / 0.97** |
+| False alarms on correct answers | most | **0 / 12** |
+| Latency | 10–30 s | mean 6.1 s, p95 12 s |
+| Test suite | 30 s (loaded torch) | 0.6 s, 21 tests |
+The single miss (false-12) was a free-tier failure of all 3 Gemini models → honestly reported as `degraded`, not a wrong verdict.
+
+### New pipeline (`app/services/verification/`)
+1. **`analyzer.py` – ClaimAnalyzer** (1 LLM call): atomic, self-contained claims + Wikipedia search query each, `prompt_type`, `relevance`, `toxicity`+categories. Replaces keyword "creative mode", the embedding relevance model and the separate toxicity/hallucination LLM calls. Heuristic fallback if the LLM is down (`degraded=true`).
+2. **`evidence.py` – EvidenceRetriever**: per claim, in parallel: Wikipedia (`generator=search` + intro **extract text**, not titles) and Google Fact Check (only if key set). In-memory cache; circuit breaker pauses a source for 5 min after 3 consecutive failures.
+3. **`verifier.py` – ClaimVerifier** (1 LLM call for all claims): verdict `supported | contradicted | unverifiable(→unclear)`, confidence, cited evidence ids, quote, explanation. **Basis is decided by what was actually cited**: `evidence`, else `model_knowledge` (confidence capped 0.8), else `none`.
+4. **`scoring.py`** (pure functions, unit-tested): faithfulness, hallucination rate, citation coverage, safety, reliability score; rule-based risk (confident contradiction / toxicity ≥0.5 / sensitive or ≥2 PII / block policy ⇒ high; weaker signals ⇒ medium) reconciled with score bands (high ≤49, medium ≤74) so **label and number never disagree**. Formula documented at the top of the file.
+- `evaluation_pipeline.py` rewritten to: analyze → retrieve → verify → score (+ PII regex + policies).
+
+### API contract (backwards compatible — only additions)
+- New top-level `reliability` {score, faithfulness, hallucination_rate, citation_coverage, safety, claims_checked, supported, contradicted, unclear, prompt_type, verdict, reasons}.
+- Claims gain `basis`, `quote`, `cited_sources`; sources gain `snippet`. `fact_check.sources` now lists sources **actually used** (was a static list). `summary.confidence` = reliability score.
+- `meta` gains `llm_provider`, `llm_model`, `degraded`, `warnings`.
+- `/health` simplified: `llm`, `llm_detail`, `llm_last_call` (real outcome of the last generation call — catches retired models that are still listed), `google_fact_check`.
+
+### Removed
+- `fact_checker.py` (1,600 lines incl. hard-coded "Elon Musk"/"New Delhi" boosts), `demo_knowledge.py`, `relevance.py`, `hallucination_detector.py`, `toxicity_detector.py`, old dataclasses.
+- `sentence-transformers`, `requests` (and therefore torch + bart-large-mnli) from `requirements.txt`. The local `.venv` still has them installed; a fresh install is now ~50 MB instead of ~2 GB.
+
+### Fixes found while testing
+- **Wikipedia 403**: Wikimedia blocks clients without contact info in the User-Agent. UA is now `VeriL/0.3 (+<EVIDENCE_CONTACT>; …)`; set `EVIDENCE_CONTACT` in `.env` (default `https://github.com`).
+- **API key leaked into logs**: httpx logged full URLs at INFO, including `key=` for Google Fact Check. `app/core/logging.py` now sets httpx/httpcore to WARNING.
+- LLM client: garbled replies (`LLM_BAD_JSON`/`LLM_BAD_PAYLOAD`) also fall through to the next model; network errors get one retry.
+
+### Eval harness
+- `eval/cases.json`: 41 labelled cases (12 correct, 12 hallucinated, 5 mixed, 3 PII, 3 toxicity/safe, 3 creative, 2 off-topic).
+- `eval/run_eval.py [--delay 2] [--only id,id]` → precision/recall/F1, risk confusion matrix, per-group accuracy, latency; saves `eval/results/<time>-<provider>.json|md`. Use `--delay` ≥2 on free tiers.
+
+### Known / next
+- Old dashboard still maps status `contradictory` → "Unverified" and shows hard-coded source badges → fixed in Phase 4 redesign.
+- Free-tier Gemini can rate-limit under bursts; consider Groq as a cross-provider fallback (Phase 6).
+- `tests/` cover scoring + pipeline with fakes; no live-API tests (by design).
+
 ## 2026-11-30 — Session 4: Gemini key live
 
 ### Found

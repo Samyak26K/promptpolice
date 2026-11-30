@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     max_fact_claims: int = 5
     max_fact_sources_per_claim: int = 4
     max_news_articles: int = 3
+    evidence_contact: str = "https://github.com"   # contact URL sent to Wikipedia in the User-Agent
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -108,6 +108,8 @@ class LLMClient:
         self.timeout = settings.request_timeout_seconds
         self.max_retries = 1  # per model; fallback models give further chances
         self._status_cache: tuple[float, dict[str, Any]] | None = None
+        # Outcome of the most recent real generation call (shown in /health).
+        self.last_call: dict[str, Any] | None = None
 
     # ------------------------------------------------------------------ status
     @property
@@ -183,7 +185,7 @@ class LLMClient:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": evaluator_prompt})
         candidates = [model] if model else [self.model, *self.fallback_models]
-        data: dict[str, Any] | None = None
+        parsed: dict[str, Any] | None = None
         last_error: AppError | None = None
         for candidate in candidates:
             payload = {
@@ -194,21 +196,27 @@ class LLMClient:
             }
             try:
                 data = await self._post_with_retry(payload)
+                parsed = self._extract(data)
+                self.last_call = {"ok": True, "model": candidate, "error": "", "at": int(time.time())}
                 break
             except AppError as exc:
-                # Model retired / overloaded / timing out -> try the next model.
-                if exc.code in {"LLM_MODEL_MISSING", "LLM_RATE_LIMITED", "LLM_UNAVAILABLE", "LLM_TIMEOUT"}:
+                # Model retired / overloaded / timing out / garbled reply -> try the next model.
+                if exc.code in {"LLM_MODEL_MISSING", "LLM_RATE_LIMITED", "LLM_UNAVAILABLE", "LLM_TIMEOUT", "LLM_BAD_JSON", "LLM_BAD_PAYLOAD"}:
                     logger.warning("llm.model_failed model=%s code=%s; trying fallback", candidate, exc.code)
                     last_error = exc
                     continue
+                self.last_call = {"ok": False, "model": candidate, "error": exc.code, "at": int(time.time())}
                 raise
-        if data is None:
+        if parsed is None:
+            self.last_call = {"ok": False, "model": candidates[-1], "error": last_error.code if last_error else "", "at": int(time.time())}
             raise last_error or AppError(code="LLM_UNAVAILABLE", message="LLM request failed", status_code=503)
+        return parsed
+
+    def _extract(self, data: dict[str, Any]) -> dict[str, Any]:
         try:
             content = data["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
             raise AppError(code="LLM_BAD_PAYLOAD", message="Unexpected provider response shape", status_code=502) from exc
-
         return self._parse_json_object(content)
 
     async def _post_with_retry(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -222,6 +230,9 @@ class LLMClient:
             except httpx.TimeoutException as exc:
                 raise AppError(code="LLM_TIMEOUT", message="Model did not respond in time", status_code=504) from exc
             except httpx.HTTPError as exc:
+                if attempt < self.max_retries:  # transient network blip -> one more try
+                    await asyncio.sleep(1.5)
+                    continue
                 raise AppError(
                     code="LLM_UNAVAILABLE",
                     message=f"Cannot reach LLM provider '{self.provider}'",

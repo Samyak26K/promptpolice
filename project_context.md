@@ -35,49 +35,48 @@ Metrics named in the report (Table 3.2): **Hallucination rate** (% claims unsupp
 
 Planned stack in the report: React (+TS), FastAPI, OpenAI/Ollama, claim extraction + NLI + LLM-judge, embeddings + vector DB, PostgreSQL, structured traces.
 
-## 3. Current architecture (as of the hackathon build)
+## 3. Current architecture (after Phase 2, 2026-11-30)
 
 ```
 Browser extension ──┐
-                    ├──► FastAPI  /api/v1/evaluate ──► EvaluationPipeline
-Web dashboard ──────┘            /api/v1/prompt/optimize       │
-                                 /health                        ├─ HallucinationDetector  (LLM judge → fallback: word overlap)
-                                                                ├─ ToxicityDetector       (LLM judge → fallback: keyword list)
-                                                                ├─ PIIDetector            (regex: email, phone, SSN, card)
-                                                                ├─ FactChecker            (claims → Google Fact Check, Wikipedia, NewsAPI,
-                                                                │                          Mediastack, DuckDuckGo, demo KB; MiniLM embeddings
-                                                                │                          + facebook/bart-large-mnli NLI)
-                                                                ├─ relevance              (embedding similarity prompt↔response)
-                                                                └─ policy_engine          (regex rules: flag / warn / block)
+                    ├──► FastAPI /api/v1/evaluate ──► EvaluationPipeline
+Web dashboard ──────┘           /api/v1/prompt/optimize     1. ClaimAnalyzer   (LLM) claims + prompt type + relevance + toxicity
+                                /health                      2. EvidenceRetriever     Wikipedia extracts + Google Fact Check (parallel, cached)
+                                                             3. ClaimVerifier   (LLM) supported / contradicted / unclear + cited evidence
+                                                             4. scoring.py            faithfulness, hallucination rate, citation coverage,
+                                                                                      safety -> reliability score + risk
+                                                             + PIIDetector (regex) + policy_engine (regex rules: flag/warn/block)
+LLMClient: Gemini (default gemini-3.5-flash-lite, with fallbacks) / Groq / OpenAI / Ollama, chosen in .env
 ```
 
-- No database. Audit logs + policies live in browser `localStorage` / `chrome.storage`.
-- LLM = provider-agnostic `LLMClient` (`app/services/llm_client.py`): Gemini / Groq / OpenAI / Ollama via `LLM_PROVIDER` + `LLM_API_KEY` in `.env` (since 2026-11-30; was Ollama-only). If the LLM fails, detectors fall back to heuristics.
+- No database yet (Phase 3). Audit logs + policies live in browser `localStorage` / `chrome.storage`.
 - Extension ↔ dashboard handoff via a compressed URL-hash payload.
+- Measured quality (41 labelled cases, `eval/`): risk accuracy 98%, hallucination precision 1.00 / recall 0.94 / F1 0.97, mean latency ~6 s.
 
 ### Key files
 
 | Path | Notes |
 |---|---|
 | `app/main.py` | FastAPI app, CORS, request-ID/latency middleware, error handlers, `/health`. |
-| `app/core/config.py` | Settings from `.env` (writes a default `.env` if missing). |
-| `app/core/dependencies.py` | Singleton wiring of detectors/pipeline. |
+| `app/core/config.py` | Settings from env / `.env` (see `.env.example`). |
+| `app/core/dependencies.py` | Singleton wiring of LLM client, retriever, pipeline. |
 | `app/api/v1/routes/evaluate.py` | `POST /evaluate`, `POST /prompt/optimize`. |
 | `app/models/api.py` | Pydantic request/response contract. |
-| `app/services/evaluation_pipeline.py` | Orchestration + confidence/risk formulas. |
-| `app/services/detectors/fact_checker.py` | ~1600 lines: claim extraction, multi-source retrieval, NLI, scoring. |
-| `app/services/llm_client.py` | OpenAI-compatible LLM client for gemini/groq/openai/ollama; retries, JSON parsing, status. |
-| `app/data/demo_knowledge.py` | Hard-coded demo facts (Tesla CEO, Earth's moons, India capital…). |
-| `frontend/src/App.jsx` | Entire dashboard in one ~1000-line component; Tailwind via CDN script. |
-| `chrome-extension/contentScript.js` | ~3000 lines: extraction, overlay, realtime policy, masking, optimizer. |
-| `chrome-extension/background.js`, `popup.*`, `utils/apiClient.js` | Service worker, popup, API client (base URL hard-coded `127.0.0.1:8001`). |
-| `tests/` | Unit, contract and failure-mode tests (pytest). |
+| `app/services/llm_client.py` | OpenAI-compatible client for gemini/groq/openai/ollama; model fallback, retries, JSON parsing. |
+| `app/services/evaluation_pipeline.py` | analyze → retrieve → verify → score. |
+| `app/services/verification/` | `analyzer.py`, `evidence.py`, `verifier.py`, `scoring.py` (formula documented in file), `types.py`. |
+| `app/services/detectors/pii_detector.py` | Regex PII (email, phone, SSN, card) with masking. |
+| `app/services/policy_engine.py` | Custom regex policies. |
+| `eval/` | `cases.json` (41 labelled cases), `run_eval.py` (P/R/F1, confusion matrix), `results/`. |
+| `frontend/src/App.jsx` | Entire dashboard in one ~1000-line component; Tailwind via CDN script (redesign in Phase 4). |
+| `chrome-extension/contentScript.js` | ~3000 lines: extraction, overlay, realtime policy, masking, optimizer (redesign in Phase 5). |
+| `tests/` | Unit (scoring, pipeline with fake LLM, PII), contract and failure-mode tests. |
 
-### API contract (current)
+### API contract
 
-`POST /api/v1/evaluate` — body `{prompt, response, policies?}` → `{relevance_score, alignment_note, summary{risk_level, confidence}, detectors{hallucination, toxicity, pii, fact_check{score, status, mode, claims[{claim, verdict, confidence, sources[], explanation}], references[]}}, policy_results[], meta{latency_ms, request_id}}`.
+`POST /api/v1/evaluate` — body `{prompt, response, policies?}` → `{relevance_score, alignment_note, summary{risk_level, confidence}, detectors{hallucination, toxicity, pii, fact_check{score, status, mode, sources[], reasoning, claims[{claim, verdict, confidence, basis, quote, explanation, sources[], cited_sources[]}], references[]}}, policy_results[], reliability{score, faithfulness, hallucination_rate, citation_coverage, safety, claims_checked, supported, contradicted, unclear, prompt_type, verdict, reasons[]}, meta{latency_ms, request_id, llm_provider, llm_model, degraded, warnings[]}}`.
 
-## 4. Known problems (audit, 2026-11-30)
+## 4. Known problems (original audit, 2026-11-30 — scoring/LLM items fixed in Phases 1–2, see CLAUDE.md)
 
 **Blocking / correctness**
 - `/evaluate` crashed with HTTP 500 whenever Google Fact Check returned a source (schema only allowed `wikipedia|news`). *Patched — see CLAUDE.md.*

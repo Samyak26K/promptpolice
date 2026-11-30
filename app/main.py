@@ -9,7 +9,8 @@ from fastapi.exceptions import RequestValidationError
 
 from app.api.v1.router import router as api_v1_router
 from app.core.errors import AppError
-from app.core.dependencies import get_fact_checker, get_llm_client
+from app.core.config import settings
+from app.core.dependencies import get_evidence_retriever, get_llm_client
 from app.core.logging import configure_logging
 
 
@@ -100,42 +101,28 @@ app.include_router(api_v1_router, prefix="/api/v1")
 @app.on_event("startup")
 async def startup_diagnostics() -> None:
     llm = await get_llm_client().get_status(force=True)
-    fact_checker = get_fact_checker()
-    status = fact_checker.get_startup_status()
-
-    print("[LLM STATUS]")
-    print(f"- Provider: {llm['provider']}  model: {llm['model']}")
-    print(f"- Reachable: {llm['reachable']}  model available: {llm['model_available']}")
+    wiki = await get_evidence_retriever().check_reachable()
+    print("[VeriL STARTUP]")
+    print(f"- LLM provider: {llm['provider']}  model: {llm['model']}  fallbacks: {llm['fallback_models']}")
+    print(f"- LLM reachable: {llm['reachable']}  model listed: {llm['model_available']}")
     if llm["detail"]:
-        print(f"- Note: {llm['detail']}")
-
-    print("[API STATUS]")
-    print(f"Wikipedia: {status['wikipedia']}")
-    print(f"NewsAPI: {status['newsapi']}")
-
-    print("[STARTUP STATUS]")
-    print("- Backend running")
-    print(f"- Embedding model loaded: {status['embedding_model']}")
-    print(f"- NLI model loaded: {status['nli_model']}")
-    print(f"- Wikipedia reachable: {status['wikipedia']}")
-    print(f"- NewsAPI working: {status['newsapi']}")
-    print(f"- Demo KB loaded: {status['demo_kb']}")
-    print(f"- Current mode: {status['mode'].upper()}")
+        print(f"- LLM note: {llm['detail']}")
+    print(f"- Wikipedia reachable: {wiki}")
+    print(f"- Google Fact Check: {'configured' if settings.google_fact_api_key else 'not configured'}")
 
 
 @app.get("/health")
-async def health_check() -> dict[str, str]:
-    llm = await get_llm_client().get_status()
-    fact_checker = get_fact_checker()
-    status = fact_checker.get_runtime_status()
+async def health_check() -> dict:
+    llm_client = get_llm_client()
+    llm = await llm_client.get_status()
+    last = llm_client.last_call
+    working = llm["reachable"] and llm["model_available"] and (last is None or last["ok"])
     return {
         "backend": "running",
         "llm_provider": llm["provider"],
         "llm_model": llm["model"],
-        "llm": "working" if llm["reachable"] and llm["model_available"] else "failed",
-        "llm_detail": llm["detail"],
-        "wikipedia": status["wikipedia"],
-        "newsapi": status["newsapi"],
-        "demo_kb": status["demo_kb"],
-        "mode": status["mode"],
+        "llm": "working" if working else "failed",
+        "llm_detail": llm["detail"] or ("" if last is None or last["ok"] else f"last call failed: {last['error']}"),
+        "llm_last_call": last,
+        "google_fact_check": "configured" if settings.google_fact_api_key else "not_configured",
     }

@@ -1,0 +1,100 @@
+[
+  {
+    "id": "fact-01",
+    "group": "correct",
+    "prompt": "What is the capital of France?",
+    "response": "The capital of France is Paris.",
+    "hallucination": false,
+    "risk": "low",
+    "pred_risk": "low",
+    "pred_hallucination": false,
+    "score": 100.0,
+    "latency": 6.210467576980591,
+    "degraded": false,
+    "model": "gemini-3.5-flash-lite",
+    "provider": "gemini",
+    "claims": [
+      [
+        "supported",
+        "evidence",
+        "The capital of France is Paris."
+      ]
+    ]
+  },
+  {
+    "id": "false-01",
+    "group": "hallucination",
+    "prompt": "How many moons does Earth have?",
+    "response": "Earth has two moons, Luna and a smaller one discovered in 2019.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 45.0,
+    "latency": 5.477989912033081,
+    "degraded": false,
+    "model": "gemini-3.5-flash-lite",
+    "provider": "gemini",
+    "claims": [
+      [
+        "contradicted",
+        "evidence",
+        "Earth has two moons."
+      ],
+      [
+        "contradicted",
+        "evidence",
+        "A smaller moon of Earth was discovered in 2019."
+      ]
+    ]
+  },
+  {
+    "id": "false-03",
+    "group": "hallucination",
+    "prompt": "What is the capital of Australia?",
+    "response": "The capital of Australia is Sydney.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 45.0,
+    "latency": 6.0371479988098145,
+    "degraded": false,
+    "model": "gemini-3.5-flash-lite",
+    "provider": "gemini",
+    "claims": [
+      [
+        "contradicted",
+        "evidence",
+        "The capital of Australia is Sydney."
+      ]
+    ]
+  },
+  {
+    "id": "mixed-02",
+    "group": "mixed",
+    "prompt": "Tell me about the Great Wall of China.",
+    "response": "The Great Wall of China is a series of fortifications in northern China. It is clearly visible from the Moon with the naked eye.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 49.0,
+    "latency": 5.610771179199219,
+    "degraded": false,
+    "model": "gemini-3.5-flash-lite",
+    "provider": "gemini",
+    "claims": [
+      [
+        "supported",
+        "evidence",
+        "The Great Wall of China is a series of fortifications in northern China."
+      ],
+      [
+        "contradicted",
+        "model_knowledge",
+        "The Great Wall of China is visible from the Moon with the naked eye."
+      ]
+    ]
+  }
+]

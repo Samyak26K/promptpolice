@@ -57,6 +57,7 @@ class FactCheckSource(BaseModel):
     title: str
     url: str
     source: str = Field(..., pattern="^(wikipedia|news|google_fact_check|web_search|internal_kb)$")
+    snippet: str = ""
 
 
 class FactCheckClaim(BaseModel):
@@ -65,6 +66,9 @@ class FactCheckClaim(BaseModel):
     confidence: float = Field(..., ge=0, le=1)
     sources: list[FactCheckSource] = Field(default_factory=list)
     explanation: str
+    basis: str = Field(default="none", pattern="^(evidence|model_knowledge|none)$")
+    quote: str = ""
+    cited_sources: list[FactCheckSource] = Field(default_factory=list)
 
 
 class FactCheckOutput(BaseModel):
@@ -85,10 +89,29 @@ class Detectors(BaseModel):
     fact_check: FactCheckOutput | None = None
 
 
+class Reliability(BaseModel):
+    score: float = Field(..., ge=0, le=100)
+    faithfulness: float | None = Field(default=None, ge=0, le=1)
+    hallucination_rate: float | None = Field(default=None, ge=0, le=1)
+    citation_coverage: float | None = Field(default=None, ge=0, le=1)
+    safety: float = Field(..., ge=0, le=1)
+    claims_checked: int = Field(..., ge=0)
+    supported: int = Field(default=0, ge=0)
+    contradicted: int = Field(default=0, ge=0)
+    unclear: int = Field(default=0, ge=0)
+    prompt_type: str = "factual"
+    verdict: str = ""
+    reasons: list[str] = Field(default_factory=list)
+
+
 class Meta(BaseModel):
     latency_ms: int = Field(..., ge=0)
     version: str = "v1"
     request_id: str
+    llm_provider: str = ""
+    llm_model: str = ""
+    degraded: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class EvaluateResponse(BaseModel):
@@ -98,3 +121,4 @@ class EvaluateResponse(BaseModel):
     detectors: Detectors
     meta: Meta
     policy_results: list[PolicyResult] = Field(default_factory=list)
+    reliability: Reliability | None = None
