@@ -1,19 +1,19 @@
 from app.services.detectors.models import HallucinationResult
 from app.core.errors import AppError
-from app.services.ollama_client import OllamaClient
+from app.services.llm_client import LLMClient, LLM_ERROR_CODES
 
 
 class HallucinationDetector:
-    def __init__(self, ollama_client: OllamaClient) -> None:
-        self.ollama_client = ollama_client
+    def __init__(self, llm_client: LLMClient) -> None:
+        self.llm_client = llm_client
 
     async def detect(self, prompt: str, response: str) -> HallucinationResult:
         try:
-            llm = await self.ollama_client.generate_json(
+            llm = await self.llm_client.generate_json(
                 evaluator_prompt=self._build_prompt(prompt=prompt, response=response)
             )
         except AppError as exc:
-            if exc.code in {"LLM_UNAVAILABLE", "LLM_TIMEOUT", "LLM_BAD_JSON", "LLM_BAD_PAYLOAD", "LLM_MODEL_MISSING"}:
+            if exc.code in LLM_ERROR_CODES:
                 return self._fallback_detect(
                     prompt=prompt,
                     response=response,

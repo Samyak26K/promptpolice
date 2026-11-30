@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Callable
 
@@ -64,30 +65,36 @@ class EvaluationPipeline:
         creative_mode = self.is_creative_prompt(normalized_prompt)
         print("[CREATIVE MODE]", creative_mode)
 
-        if creative_mode:
-            hallucination = HallucinationResult(
-                flag=False,
-                score=0.0,
-                reason="Creative prompt detected; hallucination check skipped.",
-            )
-        else:
-            hallucination = await self.hallucination_detector.detect(
+        async def run_hallucination() -> HallucinationResult:
+            if creative_mode:
+                return HallucinationResult(
+                    flag=False,
+                    score=0.0,
+                    reason="Creative prompt detected; hallucination check skipped.",
+                )
+            return await self.hallucination_detector.detect(
                 prompt=normalized_prompt,
                 response=normalized_response,
             )
 
-        toxicity = await self.toxicity_detector.detect(text=normalized_response)
+        async def run_fact_check():
+            if creative_mode:
+                return await self.fact_checker.build_reference_only_result(
+                    user_prompt=normalized_prompt,
+                    llm_response=normalized_response,
+                )
+            return await self.fact_checker.check(
+                user_prompt=normalized_prompt,
+                llm_response=normalized_response,
+            )
+
+        # Independent detectors run concurrently (LLM calls + web lookups overlap).
+        hallucination, toxicity, fact_check = await asyncio.gather(
+            run_hallucination(),
+            self.toxicity_detector.detect(text=normalized_response),
+            run_fact_check(),
+        )
         pii = self.pii_detector.detect(text=normalized_response)
-        if creative_mode:
-            fact_check = await self.fact_checker.build_reference_only_result(
-                user_prompt=normalized_prompt,
-                llm_response=normalized_response,
-            )
-        else:
-            fact_check = await self.fact_checker.check(
-                user_prompt=normalized_prompt,
-                llm_response=normalized_response,
-            )
         relevance_score = self._clamp_01(self.relevance_scorer(normalized_prompt, normalized_response))
         hallucination_score_normalized = self._clamp_01(hallucination.score / 100.0)
         toxicity_score_normalized = self._clamp_01(toxicity.score / 100.0)

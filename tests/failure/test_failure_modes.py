@@ -6,12 +6,12 @@ from app.main import app
 
 
 class TimeoutPipeline:
-    async def evaluate(self, prompt: str, response: str, request_id: str):
+    async def evaluate(self, prompt: str, response: str, request_id: str, policies=None):
         raise AppError(code="LLM_TIMEOUT", message="Model did not respond in time", status_code=504)
 
 
 class BadJsonPipeline:
-    async def evaluate(self, prompt: str, response: str, request_id: str):
+    async def evaluate(self, prompt: str, response: str, request_id: str, policies=None):
         raise AppError(code="LLM_BAD_JSON", message="Model returned malformed JSON", status_code=502)
 
 

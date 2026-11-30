@@ -56,7 +56,7 @@ class PIIDetectorOutput(BaseModel):
 class FactCheckSource(BaseModel):
     title: str
     url: str
-    source: str = Field(..., pattern="^(wikipedia|news)$")
+    source: str = Field(..., pattern="^(wikipedia|news|google_fact_check|web_search|internal_kb)$")
 
 
 class FactCheckClaim(BaseModel):

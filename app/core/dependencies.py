@@ -5,22 +5,22 @@ from app.services.detectors.hallucination_detector import HallucinationDetector
 from app.services.detectors.pii_detector import PIIDetector
 from app.services.detectors.toxicity_detector import ToxicityDetector
 from app.services.evaluation_pipeline import EvaluationPipeline
-from app.services.ollama_client import OllamaClient
+from app.services.llm_client import LLMClient
 
 
 @lru_cache(maxsize=1)
-def get_ollama_client() -> OllamaClient:
-    return OllamaClient()
+def get_llm_client() -> LLMClient:
+    return LLMClient()
 
 
 @lru_cache(maxsize=1)
 def get_hallucination_detector() -> HallucinationDetector:
-    return HallucinationDetector(ollama_client=get_ollama_client())
+    return HallucinationDetector(llm_client=get_llm_client())
 
 
 @lru_cache(maxsize=1)
 def get_toxicity_detector() -> ToxicityDetector:
-    return ToxicityDetector(ollama_client=get_ollama_client())
+    return ToxicityDetector(llm_client=get_llm_client())
 
 
 @lru_cache(maxsize=1)

@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Request
 
-from app.core.dependencies import get_evaluation_pipeline, get_ollama_client
+from app.core.dependencies import get_evaluation_pipeline, get_llm_client
 from app.models.api import (
     EvaluateRequest,
     EvaluateResponse,
@@ -8,7 +8,7 @@ from app.models.api import (
     PromptOptimizeResponse,
 )
 from app.services.evaluation_pipeline import EvaluationPipeline
-from app.services.ollama_client import OllamaClient
+from app.services.llm_client import LLMClient
 
 router = APIRouter()
 
@@ -30,7 +30,7 @@ async def evaluate(
 @router.post("/prompt/optimize", response_model=PromptOptimizeResponse)
 async def optimize_prompt(
     payload: PromptOptimizeRequest,
-    ollama_client: OllamaClient = Depends(get_ollama_client),
+    llm_client: LLMClient = Depends(get_llm_client),
 ) -> PromptOptimizeResponse:
     optimizer_instruction = """
 You are an expert AI prompt engineer.
@@ -58,7 +58,7 @@ Return strictly valid JSON using this exact schema:
 User input:
 """
 
-    model_response = await ollama_client.generate_json(
+    model_response = await llm_client.generate_json(
         evaluator_prompt=f"{optimizer_instruction}\n{payload.prompt}"
     )
     optimized = str(model_response.get("optimized_prompt") or "").strip()
