@@ -1,9 +1,15 @@
+import asyncio
+import logging
+
 from fastapi import APIRouter, Depends, Request
 
+from app.core.config import settings
 from app.core.dependencies import get_evaluation_pipeline, get_llm_client
+from app.db import repository
 from app.models.api import (
     EvaluateRequest,
     EvaluateResponse,
+    PolicyDefinition,
     PromptOptimizeRequest,
     PromptOptimizeResponse,
 )
@@ -11,6 +17,7 @@ from app.services.evaluation_pipeline import EvaluationPipeline
 from app.services.llm_client import LLMClient
 
 router = APIRouter()
+logger = logging.getLogger("veril.api")
 
 
 @router.post("/evaluate", response_model=EvaluateResponse)
@@ -19,12 +26,40 @@ async def evaluate(
     request: Request,
     pipeline: EvaluationPipeline = Depends(get_evaluation_pipeline),
 ) -> EvaluateResponse:
-    return await pipeline.evaluate(
+    policies = list(payload.policies)
+    if payload.use_saved_policies:
+        try:
+            saved = await asyncio.to_thread(repository.list_policies, True)
+            policies += [
+                PolicyDefinition(name=p["name"], category=p["category"], rules=p["rules"], action=p["action"])
+                for p in saved
+            ]
+        except Exception:  # noqa: BLE001 - storage problems must never block an evaluation
+            logger.exception("policies.load_failed")
+
+    result = await pipeline.evaluate(
         prompt=payload.prompt,
         response=payload.response,
         request_id=request.state.request_id,
-        policies=payload.policies,
+        policies=policies,
     )
+    if isinstance(result, dict):  # test doubles may return plain dicts
+        result = EvaluateResponse.model_validate(result)
+
+    if payload.store and settings.store_traces:
+        try:
+            result.meta.trace_id = await asyncio.to_thread(
+                repository.save_trace,
+                result,
+                prompt=payload.prompt,
+                response=payload.response,
+                source=payload.source,
+                platform=payload.platform,
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("trace.save_failed")
+            result.meta.warnings.append("Result could not be saved to history.")
+    return result
 
 
 @router.post("/prompt/optimize", response_model=PromptOptimizeResponse)

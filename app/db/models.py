@@ -1,0 +1,97 @@
+"""Tables: traces (one per evaluation), trace_claims (one per verified claim), policies."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.database import Base
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _uuid() -> str:
+    return uuid.uuid4().hex
+
+
+class Trace(Base):
+    __tablename__ = "traces"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    request_id: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+
+    # where the evaluation came from
+    source: Mapped[str] = mapped_column(String(20), default="api", index=True)   # dashboard | extension | api
+    platform: Mapped[str | None] = mapped_column(String(40), nullable=True)       # chatgpt | claude | gemini ...
+
+    # content (PII-masked before storage)
+    prompt: Mapped[str] = mapped_column(Text)
+    response: Mapped[str] = mapped_column(Text)
+    prompt_type: Mapped[str] = mapped_column(String(20), default="factual")
+
+    # model call / operational metadata
+    llm_provider: Mapped[str] = mapped_column(String(20), default="")
+    llm_model: Mapped[str] = mapped_column(String(80), default="", index=True)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # reliability metrics
+    risk_level: Mapped[str] = mapped_column(String(10), index=True)
+    score: Mapped[float] = mapped_column(Float)
+    faithfulness: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hallucination_rate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    citation_coverage: Mapped[float | None] = mapped_column(Float, nullable=True)
+    safety: Mapped[float] = mapped_column(Float, default=1.0)
+    relevance: Mapped[float] = mapped_column(Float, default=1.0)
+    toxicity: Mapped[float] = mapped_column(Float, default=0.0)
+    pii_count: Mapped[int] = mapped_column(Integer, default=0)
+    claims_checked: Mapped[int] = mapped_column(Integer, default=0)
+    supported: Mapped[int] = mapped_column(Integer, default=0)
+    contradicted: Mapped[int] = mapped_column(Integer, default=0)
+    unclear: Mapped[int] = mapped_column(Integer, default=0)
+    verdict: Mapped[str] = mapped_column(Text, default="")
+
+    # full API response for the detail view
+    result: Mapped[dict] = mapped_column(JSON)
+
+    claims: Mapped[list["TraceClaim"]] = relationship(
+        back_populates="trace", cascade="all, delete-orphan", order_by="TraceClaim.idx"
+    )
+
+    __table_args__ = (Index("ix_traces_risk_created", "risk_level", "created_at"),)
+
+
+class TraceClaim(Base):
+    __tablename__ = "trace_claims"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trace_id: Mapped[str] = mapped_column(ForeignKey("traces.id", ondelete="CASCADE"), index=True)
+    idx: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    verdict: Mapped[str] = mapped_column(String(20), index=True)
+    confidence: Mapped[float] = mapped_column(Float)
+    basis: Mapped[str] = mapped_column(String(20))
+    explanation: Mapped[str] = mapped_column(Text, default="")
+    quote: Mapped[str] = mapped_column(Text, default="")
+    cited_sources: Mapped[list] = mapped_column(JSON, default=list)
+
+    trace: Mapped[Trace] = relationship(back_populates="claims")
+
+
+class Policy(Base):
+    __tablename__ = "policies"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(120))
+    category: Mapped[str] = mapped_column(String(20))      # pii | medical | financial | custom
+    rules: Mapped[list] = mapped_column(JSON, default=list)
+    action: Mapped[str] = mapped_column(String(10))        # flag | warn | block
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

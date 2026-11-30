@@ -33,6 +33,13 @@ class PIIDetector:
             samples_masked=samples_masked,
         )
 
+    def mask_text(self, text: str) -> str:
+        """Return text with every PII match replaced by its masked form (used before storage)."""
+        # Most specific first so a card number isn't half-masked as a phone number.
+        for category in ("credit_card", "ssn", "email", "phone"):
+            text = self.PATTERNS[category].sub(lambda m, c=category: self._mask(c, m.group(0)), text)
+        return text
+
     def _mask(self, category: str, value: str) -> str:
         if category == "email" and "@" in value:
             local, domain = value.split("@", 1)

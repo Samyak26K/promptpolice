@@ -35,7 +35,7 @@ Metrics named in the report (Table 3.2): **Hallucination rate** (% claims unsupp
 
 Planned stack in the report: React (+TS), FastAPI, OpenAI/Ollama, claim extraction + NLI + LLM-judge, embeddings + vector DB, PostgreSQL, structured traces.
 
-## 3. Current architecture (after Phase 2, 2026-11-30)
+## 3. Current architecture (after Phase 3, 2026-11-30)
 
 ```
 Browser extension ──┐
@@ -46,12 +46,13 @@ Web dashboard ──────┘           /api/v1/prompt/optimize     1. Cla
                                                              4. scoring.py            faithfulness, hallucination rate, citation coverage,
                                                                                       safety -> reliability score + risk
                                                              + PIIDetector (regex) + policy_engine (regex rules: flag/warn/block)
-LLMClient: Gemini (default gemini-3.5-flash-lite, with fallbacks) / Groq / OpenAI / Ollama, chosen in .env
+LLMClient: Gemini (default gemini-3.5-flash-lite, with fallbacks) -> backup provider Groq (openai/gpt-oss-120b) ; OpenAI / Ollama also supported
+Storage: SQLAlchemy -> SQLite locally / Postgres (Neon) in production: traces, trace_claims, policies (PII masked)
 ```
 
-- No database yet (Phase 3). Audit logs + policies live in browser `localStorage` / `chrome.storage`.
+- Every evaluation is stored as a trace (PII-masked) -> `/traces`, `/stats`; policies are stored server-side (`/policies`). The current dashboard/extension still keep their own localStorage logs until the Phase 4/5 redesign.
 - Extension ↔ dashboard handoff via a compressed URL-hash payload.
-- Measured quality (41 labelled cases, `eval/`): risk accuracy 98%, hallucination precision 1.00 / recall 0.94 / F1 0.97, mean latency ~6 s.
+- Measured quality (40 labelled cases, `eval/`): risk accuracy 100%, hallucination precision/recall/F1 1.00, mean latency 4.3 s (Gemini). Groq as main: 95%, F1 0.89. Failover Gemini->Groq verified live.
 
 ### Key files
 
@@ -67,14 +68,18 @@ LLMClient: Gemini (default gemini-3.5-flash-lite, with fallbacks) / Groq / OpenA
 | `app/services/verification/` | `analyzer.py`, `evidence.py`, `verifier.py`, `scoring.py` (formula documented in file), `types.py`. |
 | `app/services/detectors/pii_detector.py` | Regex PII (email, phone, SSN, card) with masking. |
 | `app/services/policy_engine.py` | Custom regex policies. |
-| `eval/` | `cases.json` (41 labelled cases), `run_eval.py` (P/R/F1, confusion matrix), `results/`. |
+| `app/db/` | `database.py` (engine from DATABASE_URL), `models.py` (traces, trace_claims, policies), `repository.py` (queries, stats). |
+| `app/api/v1/routes/traces.py` | `/traces`, `/stats`, `/policies`. |
+| `eval/` | `cases.json` (40 labelled cases), `run_eval.py` (P/R/F1, confusion matrix), `results/`. |
 | `frontend/src/App.jsx` | Entire dashboard in one ~1000-line component; Tailwind via CDN script (redesign in Phase 4). |
 | `chrome-extension/contentScript.js` | ~3000 lines: extraction, overlay, realtime policy, masking, optimizer (redesign in Phase 5). |
 | `tests/` | Unit (scoring, pipeline with fake LLM, PII), contract and failure-mode tests. |
 
 ### API contract
 
-`POST /api/v1/evaluate` — body `{prompt, response, policies?}` → `{relevance_score, alignment_note, summary{risk_level, confidence}, detectors{hallucination, toxicity, pii, fact_check{score, status, mode, sources[], reasoning, claims[{claim, verdict, confidence, basis, quote, explanation, sources[], cited_sources[]}], references[]}}, policy_results[], reliability{score, faithfulness, hallucination_rate, citation_coverage, safety, claims_checked, supported, contradicted, unclear, prompt_type, verdict, reasons[]}, meta{latency_ms, request_id, llm_provider, llm_model, degraded, warnings[]}}`.
+`POST /api/v1/evaluate` — body `{prompt, response, policies?, source?, platform?, store?, use_saved_policies?}` → `{relevance_score, alignment_note, summary{risk_level, confidence}, detectors{hallucination, toxicity, pii, fact_check{score, status, mode, sources[], reasoning, claims[{claim, verdict, confidence, basis, quote, explanation, sources[], cited_sources[]}], references[]}}, policy_results[], reliability{score, faithfulness, hallucination_rate, citation_coverage, safety, claims_checked, supported, contradicted, unclear, prompt_type, verdict, reasons[]}, meta{latency_ms, request_id, llm_provider, llm_model, llm_calls[], degraded, warnings[], trace_id}}`.
+
+Also: `GET /traces` (filters: risk, source, model, q, flagged), `GET/DELETE /traces/{id}`, `GET /stats?days=`, `GET/POST /policies`, `PATCH/DELETE /policies/{id}`, `GET /health`.
 
 ## 4. Known problems (original audit, 2026-11-30 — scoring/LLM items fixed in Phases 1–2, see CLAUDE.md)
 

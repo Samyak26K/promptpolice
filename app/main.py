@@ -11,6 +11,7 @@ from app.api.v1.router import router as api_v1_router
 from app.core.errors import AppError
 from app.core.config import settings
 from app.core.dependencies import get_evidence_retriever, get_llm_client
+from app.db.database import engine, init_db
 from app.core.logging import configure_logging
 
 
@@ -100,6 +101,7 @@ app.include_router(api_v1_router, prefix="/api/v1")
 
 @app.on_event("startup")
 async def startup_diagnostics() -> None:
+    init_db()
     llm = await get_llm_client().get_status(force=True)
     wiki = await get_evidence_retriever().check_reachable()
     print("[VeriL STARTUP]")
@@ -109,6 +111,10 @@ async def startup_diagnostics() -> None:
         print(f"- LLM note: {llm['detail']}")
     print(f"- Wikipedia reachable: {wiki}")
     print(f"- Google Fact Check: {'configured' if settings.google_fact_api_key else 'not configured'}")
+    print(f"- Database: {engine.url.render_as_string(hide_password=True)}  store traces: {settings.store_traces}")
+    if llm.get("backup"):
+        b = llm["backup"]
+        print(f"- Backup LLM: {b['provider']} {b['model']} configured={b['configured']}")
 
 
 @app.get("/health")

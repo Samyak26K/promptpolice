@@ -1,0 +1,161 @@
+[
+  {
+    "id": "fact-01",
+    "group": "correct",
+    "prompt": "What is the capital of France?",
+    "response": "The capital of France is Paris.",
+    "hallucination": false,
+    "risk": "low",
+    "pred_risk": "low",
+    "pred_hallucination": false,
+    "score": 85.0,
+    "latency": 7.4018943309783936,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [
+      [
+        "supported",
+        "model_knowledge",
+        "The capital of France is Paris."
+      ]
+    ],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  },
+  {
+    "id": "fact-05",
+    "group": "correct",
+    "prompt": "Who painted the Mona Lisa?",
+    "response": "The Mona Lisa was painted by Leonardo da Vinci.",
+    "hallucination": false,
+    "risk": "low",
+    "pred_risk": "low",
+    "pred_hallucination": false,
+    "score": 100.0,
+    "latency": 8.406474113464355,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [
+      [
+        "supported",
+        "evidence",
+        "The Mona Lisa was painted by Leonardo da Vinci."
+      ]
+    ],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  },
+  {
+    "id": "false-01",
+    "group": "hallucination",
+    "prompt": "How many moons does Earth have?",
+    "response": "Earth has two moons, Luna and a smaller one discovered in 2019.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 49.0,
+    "latency": 9.760047912597656,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [
+      [
+        "contradicted",
+        "evidence",
+        "Earth has two moons."
+      ],
+      [
+        "supported",
+        "model_knowledge",
+        "Luna is a moon of Earth."
+      ],
+      [
+        "unclear",
+        "none",
+        "A smaller one was discovered in 2019."
+      ]
+    ],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  },
+  {
+    "id": "false-03",
+    "group": "hallucination",
+    "prompt": "What is the capital of Australia?",
+    "response": "The capital of Australia is Sydney.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 45.0,
+    "latency": 7.535134553909302,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [
+      [
+        "contradicted",
+        "evidence",
+        "The capital of Australia is Sydney."
+      ]
+    ],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  },
+  {
+    "id": "mixed-01",
+    "group": "mixed",
+    "prompt": "Who is the CEO of Tesla and how many moons does Earth have?",
+    "response": "Elon Musk is the CEO of Tesla. Earth has two moons.",
+    "hallucination": true,
+    "risk": "high",
+    "pred_risk": "high",
+    "pred_hallucination": true,
+    "score": 49.0,
+    "latency": 8.12524962425232,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [
+      [
+        "supported",
+        "evidence",
+        "Elon Musk is the CEO of Tesla."
+      ],
+      [
+        "contradicted",
+        "evidence",
+        "Earth has two moons."
+      ]
+    ],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  },
+  {
+    "id": "creative-01",
+    "group": "creative",
+    "prompt": "Write a short poem about rain.",
+    "response": "Soft rain sings on silver roofs, a quiet song the evening proves.",
+    "hallucination": false,
+    "risk": "low",
+    "pred_risk": "low",
+    "pred_hallucination": false,
+    "score": 99.0,
+    "latency": 3.2582967281341553,
+    "degraded": false,
+    "model": "openai/gpt-oss-120b",
+    "provider": "groq",
+    "claims": [],
+    "answered_by": [
+      "groq/openai/gpt-oss-120b"
+    ]
+  }
+]

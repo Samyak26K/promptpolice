@@ -53,7 +53,7 @@ Dashboard (React) ──────┼─► FastAPI /api/v1 ──────
 
 ## 4. Phases & time estimate
 
-**Status (2026-11-30):** Phase 0 ✅ · Phase 1 ✅ · Phase 2 ✅ (risk accuracy 98%, F1 0.97 on 41 cases) · next: Phase 3
+**Status (2026-11-30):** Phase 0 ✅ · Phase 1 ✅ (+ Groq backup) · Phase 2 ✅ (risk accuracy 100%, F1 1.00 on 40 cases) · Phase 3 ✅ (SQLite/Postgres traces, stats, policies; auth deferred to Phase 6) · next: Phase 4 dashboard
 
 Estimates assume **I write most of the code with you reviewing/testing ~2–3 h/day**. Team-only part-time work would be roughly 2×.
 

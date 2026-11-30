@@ -19,6 +19,26 @@ class EvaluateRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=20000)
     response: str = Field(..., min_length=1, max_length=20000)
     policies: list[PolicyDefinition] = Field(default_factory=list)
+    source: str = Field(default="api", pattern="^(dashboard|extension|api)$")
+    platform: str | None = Field(default=None, max_length=40)   # chatgpt | claude | gemini | perplexity ...
+    store: bool = True                 # save as a trace (history + stats)
+    use_saved_policies: bool = True    # also apply enabled policies stored on the server
+
+
+class PolicyCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    category: str = Field(..., pattern="^(pii|medical|financial|custom)$")
+    rules: list[str] = Field(default_factory=list, max_length=50)
+    action: str = Field(..., pattern="^(flag|block|warn)$")
+    enabled: bool = True
+
+
+class PolicyUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    category: str | None = Field(default=None, pattern="^(pii|medical|financial|custom)$")
+    rules: list[str] | None = Field(default=None, max_length=50)
+    action: str | None = Field(default=None, pattern="^(flag|block|warn)$")
+    enabled: bool | None = None
 
 
 class PromptOptimizeRequest(BaseModel):
@@ -110,6 +130,8 @@ class Meta(BaseModel):
     request_id: str
     llm_provider: str = ""
     llm_model: str = ""
+    llm_calls: list[dict[str, str]] = Field(default_factory=list)
+    trace_id: str | None = None  # provider/model that answered each LLM step
     degraded: bool = False
     warnings: list[str] = Field(default_factory=list)
 

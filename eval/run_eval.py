@@ -84,13 +84,14 @@ def main() -> int:
             "model": body["meta"].get("llm_model", ""),
             "provider": body["meta"].get("llm_provider", ""),
             "claims": [(c["verdict"], c.get("basis"), c["claim"]) for c in claims],
+            "answered_by": sorted({f"{u['provider']}/{u['model']}" for u in body["meta"].get("llm_calls", [])}),
         }
         rows.append(row)
         ok = "OK " if row["pred_risk"] == case["risk"] and pred_hal == case["hallucination"] else "BAD"
         verdicts = " ".join(f"{v[0][:4]}/{(v[1] or '')[:3]}" for v in row["claims"]) or "-"
         print(f"{ok} {case['id']:12} {secs:5.1f}s risk={row['pred_risk']:6} (exp {case['risk']:6}) "
               f"score={row['score']:5.1f} hal={str(pred_hal):5} (exp {str(case['hallucination']):5}) [{verdicts}]"
-              f"{' DEGRADED' if row['degraded'] else ''}")
+              f" via {','.join(row['answered_by']) or '-'}{' DEGRADED' if row['degraded'] else ''}")
 
     done = [r for r in rows if "error" not in r]
     if not done:
@@ -130,6 +131,9 @@ def main() -> int:
         *[f"- {g}: {sum(v)}/{len(v)}" for g, v in sorted(by_group.items())],
         "",
         f"## Latency: mean {statistics.mean(lat):.1f}s, p95 {p95:.1f}s",
+        "",
+        "## Which model answered (cases that used it)",
+        *[f"- {m}: {n}" for m, n in Counter(m for r in done for m in r["answered_by"]).most_common()],
     ]
     report = "\n".join(lines)
     print("\n" + report)

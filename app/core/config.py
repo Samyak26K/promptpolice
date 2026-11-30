@@ -18,11 +18,19 @@ class Settings(BaseSettings):
     llm_model: str = ""             # empty -> provider default
     llm_base_url: str = ""          # optional override of the provider endpoint
     llm_fallback_models: str = ""   # comma list tried when the main model is overloaded/retired
+    # Optional backup provider used when every model of the main provider fails
+    llm_backup_provider: str = ""   # e.g. groq
+    llm_backup_api_key: str = ""
+    llm_backup_model: str = ""      # empty -> provider default
     request_timeout_seconds: int = 40
 
     # Legacy Ollama settings (still honoured when LLM_PROVIDER=ollama)
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3:8b"
+
+    # --- Storage ---
+    database_url: str = "sqlite:///./veril.db"   # Postgres in production, e.g. Neon
+    store_traces: bool = True                      # save every evaluation (PII-masked) for history/stats
 
     # --- Fact-check sources ---
     google_fact_api_key: str = ""

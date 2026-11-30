@@ -1,0 +1,76 @@
+"""History (traces), dashboard statistics and server-side policies."""
+
+import asyncio
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.db import repository
+from app.models.api import PolicyCreate, PolicyUpdate
+
+router = APIRouter()
+
+
+# ------------------------------------------------------------------ traces
+@router.get("/traces")
+async def list_traces(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    risk: str | None = Query(None, pattern="^(low|medium|high)$"),
+    source: str | None = Query(None, pattern="^(dashboard|extension|api)$"),
+    model: str | None = Query(None, max_length=80),
+    q: str | None = Query(None, max_length=200, description="search prompt/response text"),
+    flagged: bool = Query(False, description="only traces with a contradicted claim"),
+):
+    return await asyncio.to_thread(
+        repository.list_traces, limit=limit, offset=offset, risk=risk, source=source, model=model, q=q, flagged_only=flagged
+    )
+
+
+@router.get("/traces/{trace_id}")
+async def get_trace(trace_id: str):
+    trace = await asyncio.to_thread(repository.get_trace, trace_id)
+    if trace is None:
+        raise HTTPException(status_code=404, detail="Trace not found")
+    return trace
+
+
+@router.delete("/traces/{trace_id}", status_code=204)
+async def delete_trace(trace_id: str):
+    if not await asyncio.to_thread(repository.delete_trace, trace_id):
+        raise HTTPException(status_code=404, detail="Trace not found")
+
+
+@router.delete("/traces")
+async def clear_traces():
+    return {"deleted": await asyncio.to_thread(repository.clear_traces)}
+
+
+# ------------------------------------------------------------------- stats
+@router.get("/stats")
+async def get_stats(days: int = Query(30, ge=1, le=365)):
+    return await asyncio.to_thread(repository.stats, days)
+
+
+# ---------------------------------------------------------------- policies
+@router.get("/policies")
+async def list_policies():
+    return await asyncio.to_thread(repository.list_policies)
+
+
+@router.post("/policies", status_code=201)
+async def create_policy(payload: PolicyCreate):
+    return await asyncio.to_thread(repository.create_policy, payload.model_dump())
+
+
+@router.patch("/policies/{policy_id}")
+async def update_policy(policy_id: str, payload: PolicyUpdate):
+    updated = await asyncio.to_thread(repository.update_policy, policy_id, payload.model_dump(exclude_unset=True))
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Policy not found")
+    return updated
+
+
+@router.delete("/policies/{policy_id}", status_code=204)
+async def delete_policy(policy_id: str):
+    if not await asyncio.to_thread(repository.delete_policy, policy_id):
+        raise HTTPException(status_code=404, detail="Policy not found")

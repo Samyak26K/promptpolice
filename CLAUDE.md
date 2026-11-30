@@ -13,6 +13,47 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-11-30 — Session 6: Groq backup provider + Phase 3 (storage, history, stats, policies)
+
+### Groq as cross-provider backup (`app/services/llm_client.py`, `config.py`, `.env.example`)
+- New settings `LLM_BACKUP_PROVIDER`, `LLM_BACKUP_API_KEY`, `LLM_BACKUP_MODEL`. Chain per call: main model → main provider's fallback models → backup provider's models. Also used when the main provider has no key.
+- `LLMClient(provider=…, api_key=…, model=…)` can now be constructed for any provider (used for the backup).
+- **Groq defaults updated**: `llama-3.3-70b-versatile` and `llama-3.1-8b-instant` return 404 on new keys. Default is now `openai/gpt-oss-120b`, fallbacks `qwen/qwen3.8-27b`, `openai/gpt-oss-20b` (all ~0.3–1.2 s).
+- `meta.llm_calls` lists which provider/model answered each LLM step; `meta.llm_provider/llm_model` now show the one that actually answered (was the configured one). Context var `llm_usage` collects this per request.
+- `tests/unit/test_llm_backup.py` — 4 tests for the chain (fake HTTP).
+
+### Eval results (40 cases — earlier notes said 41, the set has 40)
+| Setup | Risk acc. | Halluc. P / R / F1 | Mean / p95 latency | Notes |
+|---|---|---|---|---|
+| **Gemini 3.5 flash-lite (main) + Groq backup** | **100%** | **1.00 / 1.00 / 1.00** | 4.3 s / 7.0 s | 0 degraded; backup never needed (`eval/results/20261130-1840-gemini.md`) |
+| Groq gpt-oss-120b as main | 95% | 0.80 / 1.00 / 0.89 | 9.6 s / 17.8 s | stricter: flagged Einstein-1915 (published 1916), treated a card number / contact email / opinion as factual claims; 9 rate-limit switches to qwen (`…-1848-groq.md`) |
+| Failover test (Gemini models deliberately broken) | 6/6 | 1.00 / 1.00 / 1.00 | ~7.5 s | log shows `gemini-broken → gemini-also-broken → switching_to_backup groq` (`…-1849-failover-gemini-to-groq.md`) |
+- `eval/run_eval.py` now prints `via <provider/model>` per case and a "which model answered" summary.
+- **Decision:** keep Gemini as main, Groq as backup.
+
+### Phase 3 — persistence (`app/db/`)
+- `database.py`: SQLAlchemy 2 engine from `DATABASE_URL` (default `sqlite:///./veril.db`, git-ignored; `postgres://`/`postgresql://` URLs auto-converted to `postgresql+psycopg://` for Neon). SQLite FK cascade enabled. `init_db()` runs `create_all` at startup (no migrations yet — fine while the schema is young; add Alembic before production data matters).
+- `models.py`: **traces** (source, platform, PII-masked prompt/response, prompt_type, provider/model, latency, degraded, risk, score, faithfulness, hallucination_rate, citation_coverage, safety, relevance, toxicity, pii_count, claim counts, verdict, full result JSON), **trace_claims** (verdict, confidence, basis, explanation, quote, cited sources), **policies**.
+- `repository.py`: save/list/get/delete/clear traces, `stats(days)`, policy CRUD. Sync SQLAlchemy, called with `asyncio.to_thread`.
+- **Privacy:** `PIIDetector.mask_text()` masks emails/phones/SSNs/cards before anything is stored (`john.doe@gmail.com` → `j***@gmail.com`).
+
+### New / changed API
+- `POST /api/v1/evaluate` new optional fields: `source` (dashboard|extension|api), `platform`, `store` (default true), `use_saved_policies` (default true → enabled server policies are merged with request policies). Response `meta.trace_id`. Storage failures never fail the evaluation (warning added instead). `STORE_TRACES=false` disables saving globally.
+- `GET /api/v1/traces?limit&offset&risk&source&model&q&flagged` · `GET /api/v1/traces/{id}` · `DELETE /api/v1/traces/{id}` · `DELETE /api/v1/traces`
+- `GET /api/v1/stats?days=30` → totals (traces, avg score, high risk, flagged hallucinations, claims checked, micro-averaged hallucination rate & faithfulness, citation coverage, latency, degraded, PII exposures), risk distribution, by source, daily series, by model, recent contradictions.
+- `GET/POST /api/v1/policies`, `PATCH/DELETE /api/v1/policies/{id}`.
+- Startup log prints database URL (password hidden) and backup LLM.
+
+### Tests
+- `tests/conftest.py` points the app at a temp SQLite DB. `tests/unit/test_storage.py` (7 tests): masking, save+list+filter+search, `store:false`, stats, delete, policy CRUD + saved policies applied/disabled. **32 tests pass in <1 s.**
+
+### Live check
+- 86 traces from the eval runs: `/stats` shows per-model averages (Gemini 4.1 s vs Groq 7.8 s vs qwen 16.5 s), daily series and recent contradictions; `/traces?flagged=true` returns 39; stored PII is masked.
+
+### Next
+- Phase 4: dashboard redesign on top of `/traces`, `/stats`, `/policies` (Analyze, History, Trace detail, Insights, Policies, Settings).
+- Not done: auth/API keys (anyone who can reach the API can read history) — needed before public deployment (Phase 6).
+
 ## 2026-11-30 — Session 5: Phase 2 — claim-level verification & scoring
 
 ### Result (41 labelled cases, `eval/run_eval.py`, gemini-3.5-flash-lite)

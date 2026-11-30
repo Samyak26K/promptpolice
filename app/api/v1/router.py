@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 
 from app.api.v1.routes.evaluate import router as evaluate_router
+from app.api.v1.routes.traces import router as traces_router
 
 router = APIRouter()
 router.include_router(evaluate_router, tags=["evaluation"])
+router.include_router(traces_router, tags=["history"])

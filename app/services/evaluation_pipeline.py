@@ -27,7 +27,7 @@ from app.models.api import (
     ToxicityDetectorOutput,
 )
 from app.services.detectors.pii_detector import PIIDetector
-from app.services.llm_client import LLMClient
+from app.services.llm_client import LLMClient, llm_usage
 from app.services.policy_engine import evaluate_policies
 from app.services.verification.analyzer import ClaimAnalyzer
 from app.services.verification.evidence import EvidenceRetriever
@@ -66,11 +66,16 @@ class EvaluationPipeline:
         prompt = " ".join(prompt.split())
         response = " ".join(response.split())
 
-        analysis = await self.analyzer.analyze(prompt, response)
-        warnings = list(analysis.warnings)
-        warnings += await self.retriever.attach(analysis.claims)
-        verdicts, verify_warnings = await self.verifier.verify(analysis.claims)
-        warnings += verify_warnings
+        usage: list[dict] = []
+        usage_token = llm_usage.set(usage)
+        try:
+            analysis = await self.analyzer.analyze(prompt, response)
+            warnings = list(analysis.warnings)
+            warnings += await self.retriever.attach(analysis.claims)
+            verdicts, verify_warnings = await self.verifier.verify(analysis.claims)
+            warnings += verify_warnings
+        finally:
+            llm_usage.reset(usage_token)
 
         pii = self.pii_detector.detect(text=response)
         policy_results = evaluate_policies(prompt, response, policies)
@@ -141,8 +146,9 @@ class EvaluationPipeline:
                 latency_ms=int((time.perf_counter() - start) * 1000),
                 version="v1",
                 request_id=request_id,
-                llm_provider=self.llm.provider,
-                llm_model=self.llm.model,
+                llm_provider=usage[-1]["provider"] if usage else self.llm.provider,
+                llm_model=usage[-1]["model"] if usage else self.llm.model,
+                llm_calls=usage,
                 degraded=degraded,
                 warnings=warnings,
             ),

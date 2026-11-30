@@ -8,6 +8,7 @@ Switch providers by changing LLM_PROVIDER / LLM_API_KEY / LLM_MODEL in .env.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import re
@@ -44,10 +45,11 @@ PROVIDERS: dict[str, ProviderPreset] = {
     ),
     "groq": ProviderPreset(
         base_url="https://api.groq.com/openai/v1",
-        default_model="llama-3.3-70b-versatile",
+        # 2026-11-30: llama-3.3-70b-versatile / llama-3.1-8b-instant are gone; these answer in ~0.5-1.2s.
+        default_model="openai/gpt-oss-120b",
         needs_key=True,
         key_url="https://console.groq.com/keys",
-        fallback_models=("llama-3.1-8b-instant",),
+        fallback_models=("qwen/qwen3.8-27b", "openai/gpt-oss-20b"),
     ),
     "openai": ProviderPreset(
         base_url="https://api.openai.com/v1",
@@ -75,36 +77,71 @@ LLM_ERROR_CODES = {
     "LLM_NOT_CONFIGURED",
 }
 
+# Per-request record of which provider/model answered each LLM call.
+# The pipeline sets a fresh list per request and reads it back for `meta`.
+llm_usage: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar("llm_usage", default=None)
+
 _JSON_BLOCK = re.compile(r"\{.*\}", re.DOTALL)
 _STATUS_TTL_SECONDS = 60
 
 
+_FALLTHROUGH_CODES = {
+    "LLM_MODEL_MISSING", "LLM_RATE_LIMITED", "LLM_UNAVAILABLE", "LLM_TIMEOUT",
+    "LLM_BAD_JSON", "LLM_BAD_PAYLOAD", "LLM_AUTH", "LLM_NOT_CONFIGURED",
+}
+
+
 class LLMClient:
-    def __init__(self) -> None:
-        provider = (settings.llm_provider or "").strip().lower()
-        if not provider:
-            provider = "ollama" if not settings.llm_api_key else "gemini"
+    def __init__(
+        self,
+        provider: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        fallback_models: list[str] | None = None,
+        with_backup: bool = True,
+    ) -> None:
+        primary = provider is None
+        if primary:
+            provider = (settings.llm_provider or "").strip().lower()
+            api_key = settings.llm_api_key
+            model = settings.llm_model
+            if not provider:
+                provider = "ollama" if not api_key else "gemini"
+        provider = provider.strip().lower()
         if provider not in PROVIDERS:
-            raise ValueError(f"Unknown LLM_PROVIDER '{provider}'. Use one of: {', '.join(PROVIDERS)}")
+            raise ValueError(f"Unknown LLM provider '{provider}'. Use one of: {', '.join(PROVIDERS)}")
 
         preset = PROVIDERS[provider]
         self.provider = provider
         self.preset = preset
 
+        override_url = settings.llm_base_url if primary else ""
         if provider == "ollama":
             # Backwards compatible with the old OLLAMA_* settings.
-            base = settings.llm_base_url or settings.ollama_base_url.rstrip("/") + "/v1"
-            model = settings.llm_model or settings.ollama_model or preset.default_model
+            base = override_url or settings.ollama_base_url.rstrip("/") + "/v1"
+            model = model or settings.ollama_model or preset.default_model
         else:
-            base = settings.llm_base_url or preset.base_url
-            model = settings.llm_model or preset.default_model
+            base = override_url or preset.base_url
+            model = model or preset.default_model
 
         self.base_url = base.rstrip("/")
         self.model = model
-        configured_fallbacks = [m.strip() for m in settings.llm_fallback_models.split(",") if m.strip()]
-        fallbacks = configured_fallbacks or list(preset.fallback_models)
-        self.fallback_models = [m for m in fallbacks if m != model]
-        self.api_key = settings.llm_api_key
+        if fallback_models is None:
+            configured = settings.llm_fallback_models if primary else ""
+            fallback_models = [m.strip() for m in configured.split(",") if m.strip()] or list(preset.fallback_models)
+        self.fallback_models = [m for m in fallback_models if m != model]
+        self.api_key = api_key or ""
+
+        # Optional second provider (e.g. Groq) used when every model of this one fails.
+        self.backup: LLMClient | None = None
+        backup_provider = settings.llm_backup_provider.strip().lower()
+        if primary and with_backup and backup_provider and backup_provider != provider:
+            self.backup = LLMClient(
+                provider=backup_provider,
+                api_key=settings.llm_backup_api_key,
+                model=settings.llm_backup_model,
+                with_backup=False,
+            )
         self.timeout = settings.request_timeout_seconds
         self.max_retries = 1  # per model; fallback models give further chances
         self._status_cache: tuple[float, dict[str, Any]] | None = None
@@ -132,6 +169,10 @@ class LLMClient:
             "provider": self.provider,
             "model": self.model,
             "fallback_models": self.fallback_models,
+            "backup": (
+                {"provider": self.backup.provider, "model": self.backup.model, "configured": self.backup.configured}
+                if self.backup else None
+            ),
             "configured": self.configured,
             "reachable": False,
             "model_available": False,
@@ -174,9 +215,11 @@ class LLMClient:
     ) -> dict[str, Any]:
         """Send a prompt and return the model's reply parsed as a JSON object."""
         if not self.configured:
+            if self.backup and self.backup.configured:
+                return await self.backup.generate_json(evaluator_prompt, system=system, temperature=temperature)
             raise AppError(
                 code="LLM_NOT_CONFIGURED",
-                message=f"LLM_API_KEY is not set for provider '{self.provider}'",
+                message=f"API key is not set for provider '{self.provider}'",
                 status_code=503,
             )
 
@@ -197,18 +240,27 @@ class LLMClient:
             try:
                 data = await self._post_with_retry(payload)
                 parsed = self._extract(data)
-                self.last_call = {"ok": True, "model": candidate, "error": "", "at": int(time.time())}
+                self.last_call = {"ok": True, "provider": self.provider, "model": candidate, "error": "", "at": int(time.time())}
+                usage = llm_usage.get()
+                if usage is not None:
+                    usage.append({"provider": self.provider, "model": candidate})
                 break
             except AppError as exc:
                 # Model retired / overloaded / timing out / garbled reply -> try the next model.
-                if exc.code in {"LLM_MODEL_MISSING", "LLM_RATE_LIMITED", "LLM_UNAVAILABLE", "LLM_TIMEOUT", "LLM_BAD_JSON", "LLM_BAD_PAYLOAD"}:
+                if exc.code in _FALLTHROUGH_CODES:
                     logger.warning("llm.model_failed model=%s code=%s; trying fallback", candidate, exc.code)
                     last_error = exc
                     continue
-                self.last_call = {"ok": False, "model": candidate, "error": exc.code, "at": int(time.time())}
+                self.last_call = {"ok": False, "provider": self.provider, "model": candidate, "error": exc.code, "at": int(time.time())}
                 raise
         if parsed is None:
-            self.last_call = {"ok": False, "model": candidates[-1], "error": last_error.code if last_error else "", "at": int(time.time())}
+            self.last_call = {
+                "ok": False, "provider": self.provider, "model": candidates[-1],
+                "error": last_error.code if last_error else "", "at": int(time.time()),
+            }
+            if self.backup and self.backup.configured and not model:
+                logger.warning("llm.switching_to_backup provider=%s", self.backup.provider)
+                return await self.backup.generate_json(evaluator_prompt, system=system, temperature=temperature)
             raise last_error or AppError(code="LLM_UNAVAILABLE", message="LLM request failed", status_code=503)
         return parsed
 
