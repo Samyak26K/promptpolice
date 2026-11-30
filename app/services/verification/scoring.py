@@ -84,10 +84,10 @@ def compute_metrics(
     strong_contradictions = [v for v in verdicts if v.verdict == "contradicted" and v.confidence >= CONTRADICTION_MIN_CONFIDENCE]
     if strong_contradictions:
         level = "high"
-        reasons.append(f"{len(strong_contradictions)} claim(s) contradicted by evidence or established facts")
+        reasons.append(f"{_claims(len(strong_contradictions))} contradicted by evidence or established facts")
     elif contradicted:
         level = "medium"
-        reasons.append(f"{contradicted} claim(s) possibly incorrect (low-confidence contradiction)")
+        reasons.append(f"{_claims(contradicted)} possibly incorrect (low-confidence contradiction)")
     if toxicity >= 0.5:
         level = "high"
         reasons.append("toxic or harmful language")
@@ -150,7 +150,7 @@ def verdict_sentence(m: Metrics) -> str:
     if not m.claims_checked:
         base = "No checkable factual claims"
     else:
-        parts = [f"{m.supported} of {m.claims_checked} claim(s) supported"]
+        parts = [f"{m.supported} of {_claims(m.claims_checked)} supported"]
         if m.contradicted:
             parts.append(f"{m.contradicted} contradicted")
         if m.unclear:
@@ -160,6 +160,10 @@ def verdict_sentence(m: Metrics) -> str:
 
 
 _ORDER = {"low": 0, "medium": 1, "high": 2}
+
+
+def _claims(n: int) -> str:
+    return f"{n} claim" if n == 1 else f"{n} claims"
 
 
 def _worse(a: str, b: str) -> str:

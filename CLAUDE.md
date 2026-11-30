@@ -13,6 +13,33 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-11-30 — Session 7: Phase 4 — dashboard redesign
+
+### What / why
+The hackathon dashboard was one 1,000-line `App.jsx` styled with the Tailwind CDN script, with no routing, local-only audit logs and hard-coded source badges. Rebuilt it as a small multi-page React app on top of the Phase 3 API, with the "proofreader's desk" design (see `design.md` and `design_system.md`).
+
+### How (all in `frontend/`)
+- Deps: `react-router-dom@6.28`, `lucide-react@0.460`. **Tailwind CDN removed**; plain CSS with tokens in `src/styles.css` (light + dark via `prefers-color-scheme`, override in `localStorage` `veril.theme`). Fonts: Schibsted Grotesk + Newsreader (Google Fonts).
+- `src/api/client.js`: one client for `/health`, `/evaluate` (sends `source: "dashboard"`), `/traces`, `/stats`, `/policies`. API base = `localStorage` `veril.apiBaseUrl` → `VITE_API_BASE_URL` → `http://127.0.0.1:8001`. Network errors explain how to fix them.
+- `src/lib/marks.js`: maps each (rephrased) claim to the response sentence with the highest word overlap (≥ 0.34) so it can be marked inline; unplaced claims still get notes.
+- `src/lib/format.js`: labels, headline sentence, %/time formatting.
+- `src/components/ResultView.jsx`: verdict header, marked-up manuscript (sticky), margin notes (contradicted first, hover-linked to marks), six signals, meta line.
+- Pages: `Analyze` (form → real pipeline steps while waiting → result; reads the extension handoff `#safenetTransfer=` / `?safenetPayload=` and runs it with `source: "extension"`), `History`, `TraceDetail` (`/history/:id`), `Insights` (SVG bar chart, no chart library), `Policies`, `Settings`.
+- Deleted: old `App.jsx` contents, `src/api/apiClient.js`, local audit-log/policy localStorage code (now server-side).
+- Build: 206 KB JS / 66 KB gzipped.
+
+### Backend tweaks
+- `/traces` list items now include `supported` and `unclear` (for the per-row claim tally).
+- Risk reasons/verdict text pluralise properly ("1 claim", "2 claims") instead of "claim(s)".
+
+### Verified
+- Live in the browser: example check → 49/100, high risk, sentence 2 struck through, notes with Wikipedia quotes; history filters; insights with 87 traces; policy created through the form; settings status. All API requests 200; 32 backend tests pass.
+- Screenshots: `design/screenshots/v2-phase4/` (7 pages × light/dark/mobile), script `design/tools/shoot_dashboard.mjs` (Playwright + Edge, `CHROMIUM` env var).
+
+### Notes
+- Windows `uvicorn --reload` again missed a change; restart the backend after backend edits.
+- Next: Phase 5 — extension redesign in the same language (side panel), `source: "extension"`, configurable API URL.
+
 ## 2026-11-30 — Session 6: Groq backup provider + Phase 3 (storage, history, stats, policies)
 
 ### Groq as cross-provider backup (`app/services/llm_client.py`, `config.py`, `.env.example`)

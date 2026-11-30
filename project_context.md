@@ -71,7 +71,7 @@ Storage: SQLAlchemy -> SQLite locally / Postgres (Neon) in production: traces, t
 | `app/db/` | `database.py` (engine from DATABASE_URL), `models.py` (traces, trace_claims, policies), `repository.py` (queries, stats). |
 | `app/api/v1/routes/traces.py` | `/traces`, `/stats`, `/policies`. |
 | `eval/` | `cases.json` (40 labelled cases), `run_eval.py` (P/R/F1, confusion matrix), `results/`. |
-| `frontend/src/App.jsx` | Entire dashboard in one ~1000-line component; Tailwind via CDN script (redesign in Phase 4). |
+| `frontend/src/` | React + react-router dashboard: `App.jsx` (shell/routes), `pages/` (Analyze, History, TraceDetail, Insights, Policies, Settings), `components/ResultView.jsx` (marked-up answer + margin notes), `api/client.js`, `lib/`, `styles.css` (design tokens). |
 | `chrome-extension/contentScript.js` | ~3000 lines: extraction, overlay, realtime policy, masking, optimizer (redesign in Phase 5). |
 | `tests/` | Unit (scoring, pipeline with fake LLM, PII), contract and failure-mode tests. |
 

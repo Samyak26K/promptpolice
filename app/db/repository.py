@@ -93,7 +93,9 @@ def _summary(t: Trace) -> dict[str, Any]:
         "faithfulness": t.faithfulness,
         "hallucination_rate": t.hallucination_rate,
         "claims_checked": t.claims_checked,
+        "supported": t.supported,
         "contradicted": t.contradicted,
+        "unclear": t.unclear,
         "pii_count": t.pii_count,
         "verdict": t.verdict,
     }

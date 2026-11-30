@@ -1,76 +1,75 @@
 # VeriL Design System
 
-> Status: **v0 proposal (2026-11-30)** — to be confirmed by the team before implementation. Changes are logged in `design.md`.
+> Status: **v1, implemented in the dashboard (2026-11-30)**. Source of truth for tokens: `frontend/src/styles.css` (`:root`). Changes are logged in `design.md`.
 
-## 1. Principles
+## 1. Concept: the proofreader's desk
 
-1. **Verdict first.** Every screen answers "can I trust this?" in one sentence before any number.
-2. **Evidence is the hero.** Claims and the sources behind them get the most space and the best typography.
-3. **One number, explained.** A single reliability score; every other metric is shown as a contributing factor, never a competing headline.
-4. **Quiet by default, loud only when wrong.** Neutral surfaces; colour is reserved for verdicts (supported / unclear / contradicted) and risk.
-5. **Honest UI.** Only show sources that were actually queried; show "not checked" rather than a fake green.
-6. **Same language everywhere.** Dashboard, side panel and popup share tokens, verdict chips and wording.
+VeriL checks AI answers the way a copy-editor checks a manuscript. The interface borrows that world: the answer is set like a printed page, every checked claim is **marked inline** (underline, dotted underline, strike-through), and the evidence lives in **numbered margin notes**. Everything around the page stays quiet.
+
+The one bold element is the marked-up answer. Nothing else competes with it: no gradients, glows, glass, or decorative cards.
+
+### Principles
+1. **Verdict first.** Every result opens with one plain sentence ("2 of 3 claims contradicted") and one number (reliability /100).
+2. **Evidence is the hero.** Claims and the quotes that support or refute them get the best typography (serif, generous leading).
+3. **Colour means a verdict.** Green, amber and red are only used for supported, unverified and contradicted (and the matching risk levels). The single non-verdict colour is cobalt, for actions and links.
+4. **Honest UI.** Only sources that were actually used are named; progress steps are the pipeline's real steps; partial checks are labelled as partial.
+5. **Plain words.** Sentence case, no all-caps labels, no jargon in the UI ("Personal data", not "PII"; "Answers the question", not "relevance").
 
 ## 2. Colour tokens
 
-Light-first, with a true dark mode. Defined as CSS custom properties; Tailwind config maps to them.
-
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` | `#F7F6F2` (paper) | `#0E0F0C` | Page background |
-| `--surface` | `#FFFFFF` | `#16181A` | Cards, panels |
-| `--surface-2` | `#EFEDE6` | `#1E2124` | Insets, inputs, hover |
-| `--border` | `#E2DFD6` | `#2A2E32` | Hairlines (1px) |
-| `--text` | `#17181A` | `#EDEBE5` | Primary text |
-| `--text-2` | `#5C5E62` | `#A3A6A9` | Secondary text |
-| `--text-3` | `#8E9094` | `#6E7276` | Meta, captions |
-| `--accent` | `#2B4BEE` | `#7D93FF` | Links, focus ring, primary button |
-| `--supported` | `#1F7A4D` | `#4CC38A` | Supported claim / low risk |
-| `--unclear` | `#A86A00` | `#E8B04B` | Unclear / medium risk |
-| `--contradicted` | `#C2361F` | `#FF6F5B` | Contradicted / high risk / block |
-| `--*-soft` | verdict colour @ 10% | @ 16% | Chip & row backgrounds |
+| `--ground` | `#EEF1F0` mineral grey | `#101417` | Page background |
+| `--sheet` | `#FBFCFB` | `#171C20` | The manuscript sheet, tables, forms |
+| `--ink` | `#161B20` blue-black | `#E4E8E9` | Primary text |
+| `--ink-2` | `#4C5660` | `#A7B0B6` | Secondary text |
+| `--ink-3` | `#7D8790` | `#7A848B` | Captions, meta |
+| `--rule` / `--rule-strong` | `#D5DBDC` / `#B9C2C4` | `#2A3237` / `#3B454B` | Hairlines, input borders |
+| `--field` | `#F4F6F5` | `#1D2328` | Hover, table header |
+| `--supported` (+`-wash`) | `#18795A` | `#4CC493` | Supported claim, low risk |
+| `--unclear` (+`-wash`) | `#9A6A06` | `#E2AD44` | Unverified claim, medium risk |
+| `--contradicted` (+`-wash`) | `#C2311F` | `#FF7A66` | Contradicted claim, high risk, destructive actions |
+| `--action` | `#2645C4` cobalt | `#8EA2FF` | Primary button, links, focus ring |
 
-Rules: no gradients, no glow, no glassmorphism. Shadows only for floating layers (`0 8px 24px rgb(0 0 0 / .08)`).
+Dark mode follows `prefers-color-scheme`, and the nav toggle stores an override in `localStorage` (`veril.theme`) applied as `html[data-theme]` before first paint.
 
 ## 3. Typography
 
-| Role | Font | Size / line | Weight |
-|---|---|---|---|
-| Display (score, page title) | **Instrument Serif** | 40/44, 28/32 | 400 |
-| UI text | **Geist** (fallback Inter, system-ui) | 14/20 body, 13/18 small | 400 / 500 / 600 |
-| Numbers, IDs, latency | **Geist Mono** | 13/18 | 500, `tabular-nums` |
-| Eyebrow / label | Geist | 11/14, +0.06em tracking, uppercase | 600 |
+| Role | Face | Size / line-height |
+|---|---|---|
+| Interface (nav, labels, tables, headings) | **Schibsted Grotesk** 400/500/600 | 15/1.55 body, 13 small, 28 page title, 24 verdict |
+| The answer being checked, quotes, wordmark | **Newsreader** (optical size axis) 400/600, italic for quotes | 19/1.75 manuscript, 15/1.55 quotes |
+| Score | Schibsted Grotesk 500, -0.04em tracking | 64 (48 on mobile) |
 
-Claim text uses 15/24 for readability.
+Tabular figures are applied only to numeric elements (`.score`, `.signal .val`, `.figure b`, table numbers); applying them globally widened punctuation.
 
-## 4. Spacing, radius, layout
+## 4. Layout
 
-- 4px base scale: 4, 8, 12, 16, 24, 32, 48, 64.
-- Radius: `6px` controls/chips, `10px` cards, `14px` panels. No pill-shaped cards.
-- Dashboard: left nav 220px + content max 1120px; result view = 2 columns (claims 2/3, signals 1/3) ≥1024px, single column below.
-- Side panel (extension): fixed 360–400px width, single column, sticky verdict header.
+- Shell: 216px left nav + content column (max 1120px), left aligned. Below 760px the nav becomes a top bar.
+- Result: verdict header → **desk** (manuscript sheet 1.25fr, sticky | margin notes 1fr) → signals (3×2 definition grid) → meta line.
+- Spacing scale: 4, 8, 12, 16, 24, 32, 48. Radius: 4px controls, 8px sheet/tables. Shadows: none.
 
-## 5. Core components
+## 5. Components
 
 | Component | Spec |
 |---|---|
-| **Verdict banner** | Serif score (e.g. `82`) + one-line plain-English verdict ("2 of 3 claims supported; 1 contradicted"). Left border 3px in risk colour. |
-| **Claim row** | Claim text · verdict chip · confidence (mono) · expandable evidence list. Contradicted rows sorted first. |
-| **Verdict chip** | 6px radius, soft background, solid dot + label: Supported / Unclear / Contradicted / Not checked. |
-| **Evidence item** | Source favicon + domain (mono, `--text-3`) · title · 1–2 line snippet with matched span highlighted · stance tag. |
-| **Signal tile** | Small card: label, value (mono), one-line reason. Used for Toxicity, PII, Policy, Relevance, Latency. |
-| **Score meter** | Thin 4px bar, segmented by contribution (faithfulness, coverage, safety). |
-| **Trace row** | Time · model · prompt excerpt · score · latency · status. Click → trace detail. |
-| **Button** | Primary (accent fill), Secondary (surface + border), Ghost. Height 32 (sm) / 36 (md). |
-| **Input / textarea** | `--surface-2` fill, 1px border, accent focus ring 2px. |
-| **Empty state** | One sentence + one action. No illustrations. |
+| **Verdict header** | Score `NN/100` in risk colour + headline + "<Risk> because of <reasons>". Hairline below. |
+| **Manuscript mark** | `.mark.supported` 2px solid underline (green) · `.mark.unclear` dotted underline (amber) · `.mark.contradicted` 2px red strike-through on a red wash. Superscript reference numbers point to margin notes. Hovering a mark highlights its note and vice versa; clicking scrolls to the note. |
+| **Margin note** | 2px left rule in verdict colour · number · claim · verdict word + basis ("From cited evidence" / "From the model's general knowledge") + certainty · explanation · italic serif quote · cited source links · "N other sources looked at" disclosure. Contradicted notes are listed first. |
+| **Signal** | Label, large value, one-line explanation. Value turns amber/red only when there is a problem. |
+| **Tally** | One small square per claim in verdict colour (history rows). |
+| **Risk tag** | Dot + word in risk colour. |
+| **Figures strip** | Insights KPIs in a ruled strip (2px ink top rule), not cards. |
+| **Ledger table** | Sheet background, hairline rows, whole row clickable. |
+| **Buttons** | Primary (cobalt), default (sheet + border), ghost, danger text. 36px / 30px heights. |
+| **Notice** | 3px left rule (red error, amber warning) on sheet. Errors say what failed and how to fix it. |
 
-## 6. Iconography & motion
+## 6. Motion
 
-- Icons: **Lucide**, 16px, 1.5px stroke.
-- Motion: 150ms ease-out for hovers/expands; skeleton shimmer while analysing; claim rows stream in as they are verified. Respect `prefers-reduced-motion`.
+Only in response to actions: the pulsing dot on the active progress step, mark/note highlight on hover, smooth scroll to a note. `prefers-reduced-motion` disables all of it.
 
 ## 7. Voice
 
-- Plain, specific, calm: "This claim conflicts with Wikipedia: Earth has one natural satellite." not "⚠️ Hallucination detected!".
-- Verdict words are fixed: **Supported, Unclear, Contradicted, Not checked**; risk words: **Low, Medium, High**.
+- Verdict words are fixed: **Supported, Unverified, Contradicted**; risk words **Low, Medium, High risk**.
+- Buttons say what happens: "Check answer", "Check another answer", "Save policy", "Save and test".
+- Empty states are one sentence and one action ("No checks yet. Check an answer and it will appear here.").
