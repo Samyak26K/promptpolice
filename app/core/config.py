@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     # --- Storage ---
     database_url: str = "sqlite:///./veril.db"   # Postgres in production, e.g. Neon
     store_traces: bool = True                      # save every evaluation (PII-masked) for history/stats
+    daily_check_limit: int = 200                   # checks per user per day (protects the free LLM quota)
 
     # --- Fact-check sources ---
     google_fact_api_key: str = ""

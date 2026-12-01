@@ -42,6 +42,37 @@ node design/tools/shoot.mjs "<repo>/chrome-extension" "<repo>/design/screenshots
 
 ## 3. Decisions log
 
+### 2026-12-01 — Accounts, Settings clean-up, extension screens, motion
+Canvas: https://claude.ai/artifact/DLxkBcNK34G5yDi4T4ydAN (pages "Notebook final" and "Extension").
+- **No API address in the UI.** The backend URL is built into the dashboard and extension at deploy time; Settings now has Appearance, **Account** (guest → Sign in), **Privacy** (save-history switch, delete all my data) and Service status.
+- **Accounts:** every browser/extension gets a private **guest account** automatically (no login screen). **Sign in** (email + password; "Continue with Google" shown disabled until an OAuth client exists) only to sync across devices and between extension and dashboard; guest checks move into the account. Entry points: sidebar footer ("Guest, Sign in to sync"), Settings > Account, the Sign-in page, and the extension panel footer.
+- **Extension:** small pill under each AI answer ("49, VeriL: 2 wrong claims") opens Chrome's **side panel** (400 px) instead of an overlay covering the chat. Panel states: Checking (real pipeline steps + skeleton), Result (gauge, wrong claims first with evidence quote, safety chips, **View in dashboard**, check again), Typing guard (personal data found, which policy applies, **Mask it** / Send anyway), Sign in. Toolbar popup: site support, today's counts, three switches (auto-check, typing guard, score pill), Open side panel, Dashboard.
+- **Motion spec** (sticky note on the canvas): gauge/bars fill 600 ms ease-out on first show; claims/sections fade + 8 px rise, 40 ms stagger, once; claim expand 180 ms with chevron rotation; button press 0.98; skeleton shimmer while checking; toasts slide up 200 ms; theme cross-fade 150 ms. Only `transform`/`opacity`; all off under `prefers-reduced-motion`.
+
+### 2026-11-30 — Chosen: "Notebook final" (A + B's gauge), dark by default
+Team picked **Direction A (Notebook)** with these changes, designed on the "Notebook final" page of the canvas (https://claude.ai/artifact/DLxkBcNK34G5yDi4T4ydAN#page-final):
+- **Result:** Spaces' half-circle **score gauge** added to an outlined Overview box (gauge + risk pill + red summary callout + Checked by / Evidence / Sent from). Then outlined boxes: Scores (4 tiles + safety chips), The answer (highlighted sentences + legend), Claims (expandable, quote with coloured left rule).
+- **Insights:** Notebook layout with **every section outlined**. Order: Summary (4 KPIs) → Checks per day + Risk levels → **Recently caught** (moved up) → **By model** (moved to the bottom).
+- **All screens designed:** Check an answer, Result, History, Insights, Policies, Settings, each in **dark (default)** and **light**, plus phone-width (390 px) Result and Insights.
+- **Theme:** app opens in **dark**; sun/moon button in the sidebar and an Appearance section in Settings (Dark (default) / Light / Match my device).
+- **Responsive:** grids use auto-fit; below 760 px the sidebar becomes a top bar (recent checks and status hidden), padding tightens, tables scroll inside their box.
+- **Font:** Onest throughout.
+
+**Tokens (dark / light):** page `#17181A` / `#FFFFFF` · sidebar `#1F2023` / `#F7F7F5` · section `#1C1D20` / `#FFFFFF` · outline `#2E3034` / `#E7E7E4` · ink `#E8E9EA` / `#2B2F33` · secondary `#C9CCD0` / `#4A4F55` · muted `#9A9EA4` / `#6F747A` · tile `#24262A` / `#F6F6F4` · action `#5B9BF0` / `#2563C9` · wrong `#F0776B` on `#3B2220` / `#B23A31` on `#FBE9E7` · correct `#5CC28D` on `#1B3326` / `#2F6E4B` on `#E7F2EB` · unverified `#E5B454` on `#3A2F16` / `#8A5A0B` on `#FBF0D8`.
+
+Next: rebuild `frontend/` to match (replaces the Phase 4 "proofreader's desk" styling); update `design_system.md` when it ships.
+
+### 2026-11-30 — Three new directions for review (Notion / Arc inspired)
+Feedback on the Phase 4 "proofreader's desk" dashboard: make it friendlier (Notion / Arc feel), make the scores and key info clearer, better fonts, and review options before building. Designed on a Claude Design canvas: **https://claude.ai/artifact/DLxkBcNK34G5yDi4T4ydAN** (private until shared from its Share menu). Each direction has a result screen and an Insights screen, all using the same real Tesla/moons check and the real stats from our 87 stored checks (the checks-per-day chart is marked illustrative).
+
+| Direction | Feel | Score treatment | Claims | Fonts |
+|---|---|---|---|---|
+| **A. Notebook** (Notion-like) | White document page, soft sidebar with recent checks | Properties table (Risk, Reliability 49/100 with bar) + red summary callout + 4 score tiles | Expandable claim blocks with quote boxes | Onest |
+| **B. Spaces** (Arc-like) | Periwinkle sidebar, content on a floating rounded panel | Half-circle gauge + 4 pastel tiles (wrong / correct / sources / safety) | Answer and claims side by side, filter chips (Wrong / Unverified / Correct) | Bricolage Grotesque + Figtree |
+| **C. Report card** | Top tabs, white rounded panels on light grey | Big score ring + "What we found" in plain words + "Why 49?" explanation | "Fix these first": what the answer said next to what the evidence says | Lexend |
+
+Plain-language labels in all three: "Wrong claims" (hallucination rate), "Correct claims" (faithfulness), "Claims with a source" (citation coverage). Status: waiting for the team to pick one (or mix parts) before rebuilding the dashboard.
+
 ### 2026-11-30 — Phase 4: dashboard rebuilt ("proofreader's desk")
 - **Rejected the v0 proposal** (warm paper + Instrument Serif + Geist): cream background with a high-contrast serif is now the most common AI-generated look, which is exactly what we wanted to avoid. Kept its good ideas (verdict first, evidence as hero, colour = verdict).
 - **Concept:** VeriL proofreads AI answers, so the result screen is a marked-up manuscript. Supported sentences get a green underline, unverified a dotted amber underline, contradicted a red strike-through. Numbered margin notes carry verdict, basis, quote and sources. This is the one bold element; the rest of the UI is quiet.

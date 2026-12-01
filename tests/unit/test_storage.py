@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.core.dependencies import get_evaluation_pipeline
 from app.main import app
+from tests.helpers import guest_client
 from app.services.detectors.pii_detector import PIIDetector
 
 
@@ -47,7 +48,7 @@ class FakePipeline:
 
 def client_with(pipeline):
     app.dependency_overrides[get_evaluation_pipeline] = lambda: pipeline
-    return TestClient(app)
+    return guest_client()
 
 
 def test_mask_text_hides_pii():
@@ -134,5 +135,5 @@ def test_policy_crud_and_saved_policies_are_applied():
 
 
 def test_invalid_policy_rejected():
-    c = TestClient(app)
+    c = guest_client()
     assert c.post("/api/v1/policies", json={"name": "x", "category": "nope", "action": "block"}).status_code == 422

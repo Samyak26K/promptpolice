@@ -107,6 +107,31 @@ export async function setApiBaseUrl(baseUrl) {
   await storage.set({ [STORAGE_KEY]: normalized });
 }
 
+const TOKEN_KEY = "veril.token";
+
+/** The extension gets a private guest account on first use (no login needed). */
+async function getToken(baseUrl, forceNew = false) {
+  const storage = resolveExtensionStorage();
+  if (storage && !forceNew) {
+    const saved = asText((await storage.get(TOKEN_KEY))?.[TOKEN_KEY]).trim();
+    if (saved) return saved;
+  }
+  const response = await fetch(`${baseUrl}/api/v1/auth/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label: "extension" }),
+  });
+  const body = await readResponseBody(response);
+  const token = asText(body?.token);
+  if (storage && token) await storage.set({ [TOKEN_KEY]: token });
+  return token;
+}
+
+async function authHeaders(baseUrl, forceNew = false) {
+  const token = await getToken(baseUrl, forceNew).catch(() => "");
+  return token ? { "Content-Type": "application/json", Authorization: `Bearer ${token}` } : { "Content-Type": "application/json" };
+}
+
 export function createApiClient({ baseUrl = DEFAULT_API_BASE_URL, timeoutMs = 40000, retries = 1 } = {}) {
   const normalizedBaseUrl = asText(baseUrl).trim().replace(/\/$/, "") || DEFAULT_API_BASE_URL;
   const evaluateUrl = `${normalizedBaseUrl}/api/v1/evaluate`;
@@ -122,14 +147,21 @@ export function createApiClient({ baseUrl = DEFAULT_API_BASE_URL, timeoutMs = 40
       const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
       try {
-        const response = await fetch(evaluateUrl, {
+        let response = await fetch(evaluateUrl, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(payload),
+          headers: await authHeaders(normalizedBaseUrl),
+          body: JSON.stringify({ source: "extension", ...payload }),
           signal: controller.signal,
         });
+        if (response.status === 401) {
+          // stale guest token (e.g. database reset): get a new one and retry once
+          response = await fetch(evaluateUrl, {
+            method: "POST",
+            headers: await authHeaders(normalizedBaseUrl, true),
+            body: JSON.stringify({ source: "extension", ...payload }),
+            signal: controller.signal,
+          });
+        }
 
         const body = await readResponseBody(response);
 
@@ -190,9 +222,7 @@ export function createApiClient({ baseUrl = DEFAULT_API_BASE_URL, timeoutMs = 40
       try {
         const response = await fetch(optimizePromptUrl, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
+          headers: await authHeaders(normalizedBaseUrl),
           body: JSON.stringify(payload),
           signal: controller.signal,
         });

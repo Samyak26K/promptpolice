@@ -26,7 +26,60 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = "GET", body, query } = {}) {
+const TOKEN_KEY = "veril.token";
+let guestPromise = null;
+
+function readToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setToken(token) {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable: token lives for this page only */
+  }
+}
+
+/** Every browser gets a private guest account on first use; no sign-in screen needed. */
+async function ensureToken() {
+  const existing = readToken();
+  if (existing) return existing;
+  guestPromise ||= fetch(`${getApiBase()}/api/v1/auth/guest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label: "dashboard" }),
+  })
+    .then((r) => r.json())
+    .then((d) => {
+      setToken(d.token);
+      return d.token;
+    })
+    .finally(() => {
+      guestPromise = null;
+    });
+  return guestPromise;
+}
+
+async function request(path, opts = {}, retried = false) {
+  const token = path.startsWith("/api/v1/") && !path.startsWith("/api/v1/auth/guest") ? await ensureToken().catch(() => "") : "";
+  try {
+    return await rawRequest(path, { ...opts, token });
+  } catch (e) {
+    if (e.status === 401 && token && !retried) {
+      setToken(""); // stale token (e.g. database reset): get a fresh guest and retry once
+      return request(path, opts, true);
+    }
+    throw e;
+  }
+}
+
+async function rawRequest(path, { method = "GET", body, query, token } = {}) {
   const url = new URL(`${getApiBase()}${path}`);
   Object.entries(query || {}).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== "" && v !== false) url.searchParams.set(k, String(v));
@@ -36,7 +89,10 @@ async function request(path, { method = "GET", body, query } = {}) {
   try {
     res = await fetch(url, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {

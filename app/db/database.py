@@ -49,6 +49,25 @@ def init_db() -> None:
     from app.db import models  # noqa: F401  (register tables)
 
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """Tiny forward-only migration for databases created before accounts existed.
+
+    create_all() never alters existing tables, so add the new user_id columns by hand.
+    (Switch to Alembic before production data matters.)
+    """
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table in ("traces", "policies"):
+            if table in inspector.get_table_names():
+                cols = {c["name"] for c in inspector.get_columns(table)}
+                if "user_id" not in cols:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id VARCHAR(32)"))
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_user_id ON {table} (user_id)"))
 
 
 @contextmanager

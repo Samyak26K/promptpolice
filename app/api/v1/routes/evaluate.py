@@ -3,6 +3,9 @@ import logging
 
 from fastapi import APIRouter, Depends, Request
 
+from app.auth.deps import CurrentUser, current_user
+from app.auth.limits import check_daily_limit
+
 from app.core.config import settings
 from app.core.dependencies import get_evaluation_pipeline, get_llm_client
 from app.db import repository
@@ -25,11 +28,13 @@ async def evaluate(
     payload: EvaluateRequest,
     request: Request,
     pipeline: EvaluationPipeline = Depends(get_evaluation_pipeline),
+    user: CurrentUser = Depends(current_user),
 ) -> EvaluateResponse:
+    check_daily_limit(user.id)
     policies = list(payload.policies)
     if payload.use_saved_policies:
         try:
-            saved = await asyncio.to_thread(repository.list_policies, True)
+            saved = await asyncio.to_thread(repository.list_policies, user.id, True)
             policies += [
                 PolicyDefinition(name=p["name"], category=p["category"], rules=p["rules"], action=p["action"])
                 for p in saved
@@ -51,6 +56,7 @@ async def evaluate(
             result.meta.trace_id = await asyncio.to_thread(
                 repository.save_trace,
                 result,
+                user_id=user.id,
                 prompt=payload.prompt,
                 response=payload.response,
                 source=payload.source,
@@ -66,7 +72,9 @@ async def evaluate(
 async def optimize_prompt(
     payload: PromptOptimizeRequest,
     llm_client: LLMClient = Depends(get_llm_client),
+    user: CurrentUser = Depends(current_user),
 ) -> PromptOptimizeResponse:
+    check_daily_limit(user.id)
     optimizer_instruction = """
 You are an expert AI prompt engineer.
 

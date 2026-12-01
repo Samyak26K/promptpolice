@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.core.dependencies import get_evaluation_pipeline
 from app.main import app
+from tests.helpers import guest_client
 
 
 class FakePipeline:
@@ -26,7 +27,7 @@ class FakePipeline:
 
 def test_evaluate_contract():
     app.dependency_overrides[get_evaluation_pipeline] = lambda: FakePipeline()
-    client = TestClient(app)
+    client = guest_client()
 
     response = client.post(
         "/api/v1/evaluate",

@@ -13,6 +13,32 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-01 — Session 8: final design (Notebook + extension) and accounts backend
+
+### Design (canvas https://claude.ai/artifact/DLxkBcNK34G5yDi4T4ydAN, logged in `design.md`)
+- "Notebook final" page: Check, Result (with Spaces gauge), History, Insights (outlined sections; Recently caught above By model), Policies, Settings, Sign in — dark (default) and light, phone-width Result/Insights.
+- Settings: **API address removed** (built in at deploy time); added Account and Privacy.
+- "Extension" page: in-page score pill, Chrome side panel (checking / result / typing guard / sign in), toolbar popup, light panel.
+- Motion spec: gauge fill, staggered fade-in, expand, press, skeleton, toasts; transform/opacity only; off under reduced motion.
+
+### Accounts backend (no login needed; optional sign-in)
+- **Model:** every extension install / dashboard browser gets a **guest user + bearer token** automatically. Optional **email + password** account; registering as a guest upgrades that guest in place; signing in moves the guest's checks and policies into the account and revokes the guest token.
+- **Tables** (`app/db/models.py`): `users` (kind guest|registered, email, scrypt password hash), `tokens` (SHA-256 hash only, label, last used, revoked), `link_codes` (2-minute single-use). `traces` and `policies` gained `user_id` (indexed). `database.py` adds the column to existing SQLite/Postgres DBs on startup (tiny forward-only migration; use Alembic before production).
+- **Code:** `app/auth/service.py` (hashing, tokens, guest/register/login, link codes, delete data), `app/auth/deps.py` (`current_user` / `optional_user` from `Authorization: Bearer`), `app/auth/limits.py` (per-user daily limit, `DAILY_CHECK_LIMIT`, default 200, in-memory), `app/api/v1/routes/auth.py`.
+- **Endpoints:** `POST /auth/guest`, `/auth/register`, `/auth/login`, `/auth/logout`, `GET /auth/me`, `POST /auth/link-code`, `/auth/link-code/redeem`, `DELETE /me/data`.
+- **Now require a token:** `/evaluate`, `/prompt/optimize` (both count toward the daily limit), `/traces*`, `/stats`, `/policies*`. Every query is filtered by `user_id`; other users' items return 404.
+- **Clients:** dashboard `api/client.js` and extension `utils/apiClient.js` create a guest token on first use, store it (`localStorage` / `chrome.storage.local` key `veril.token`), send it, and re-create it once on 401. Extension evaluations send `source: "extension"`.
+- **Note:** the 86 checks saved before accounts have no owner, so they no longer appear in History/Insights (they stay in `veril.db`).
+
+### Tests
+- `tests/helpers.py` `guest_client()`; existing tests use it. New `tests/unit/test_auth.py` (9 tests): 401 without token, guest isolation, register keeps data, validation/duplicate email, login moves guest data and retires guest token, link code single use, logout, delete my data, daily limit. **41 tests pass.**
+- Live: guest token → evaluate → saved under that guest only; dashboard auto-guest check in the browser (Mona Lisa / van Gogh → 30/100, 2 contradicted).
+
+### Next
+- Rebuild the dashboard in the Notebook design (sign-in page, account in sidebar, Settings without API address, motion).
+- Rebuild the extension (side panel, pill, popup, sign-in, View in dashboard via link code).
+- Google sign-in needs a Google OAuth client ID from the team.
+
 ## 2026-11-30 — Session 7: Phase 4 — dashboard redesign
 
 ### What / why

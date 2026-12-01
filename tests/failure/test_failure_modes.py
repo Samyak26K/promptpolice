@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from app.core.dependencies import get_evaluation_pipeline
 from app.core.errors import AppError
 from app.main import app
+from tests.helpers import guest_client
 
 
 class TimeoutPipeline:
@@ -17,7 +18,7 @@ class BadJsonPipeline:
 
 def test_llm_timeout_error_shape():
     app.dependency_overrides[get_evaluation_pipeline] = lambda: TimeoutPipeline()
-    client = TestClient(app)
+    client = guest_client()
 
     response = client.post(
         "/api/v1/evaluate",
@@ -34,7 +35,7 @@ def test_llm_timeout_error_shape():
 
 def test_llm_bad_json_error_shape():
     app.dependency_overrides[get_evaluation_pipeline] = lambda: BadJsonPipeline()
-    client = TestClient(app)
+    client = guest_client()
 
     response = client.post(
         "/api/v1/evaluate",

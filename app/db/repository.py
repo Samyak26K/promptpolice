@@ -21,6 +21,7 @@ STATS_ROW_LIMIT = 20000
 def save_trace(
     result: EvaluateResponse,
     *,
+    user_id: str,
     prompt: str,
     response: str,
     source: str,
@@ -31,6 +32,7 @@ def save_trace(
     payload = result.model_dump(mode="json")
     with session_scope() as s:
         trace = Trace(
+            user_id=user_id,
             request_id=result.meta.request_id,
             source=source,
             platform=platform,
@@ -103,6 +105,7 @@ def _summary(t: Trace) -> dict[str, Any]:
 
 def list_traces(
     *,
+    user_id: str,
     limit: int = 50,
     offset: int = 0,
     risk: str | None = None,
@@ -112,7 +115,7 @@ def list_traces(
     flagged_only: bool = False,
 ) -> dict[str, Any]:
     with session_scope() as s:
-        stmt = select(Trace)
+        stmt = select(Trace).where(Trace.user_id == user_id)
         if risk:
             stmt = stmt.where(Trace.risk_level == risk)
         if source:
@@ -129,9 +132,14 @@ def list_traces(
         return {"total": total, "limit": limit, "offset": offset, "items": [_summary(t) for t in rows]}
 
 
-def get_trace(trace_id: str) -> dict[str, Any] | None:
+def _owned(s, model, obj_id: str, user_id: str):
+    obj = s.get(model, obj_id)
+    return obj if obj is not None and obj.user_id == user_id else None
+
+
+def get_trace(user_id: str, trace_id: str) -> dict[str, Any] | None:
     with session_scope() as s:
-        t = s.get(Trace, trace_id)
+        t = _owned(s, Trace, trace_id, user_id)
         if t is None:
             return None
         return {
@@ -149,32 +157,32 @@ def get_trace(trace_id: str) -> dict[str, Any] | None:
         }
 
 
-def delete_trace(trace_id: str) -> bool:
+def delete_trace(user_id: str, trace_id: str) -> bool:
     with session_scope() as s:
-        t = s.get(Trace, trace_id)
+        t = _owned(s, Trace, trace_id, user_id)
         if t is None:
             return False
         s.delete(t)
         return True
 
 
-def clear_traces() -> int:
+def clear_traces(user_id: str) -> int:
     with session_scope() as s:
-        n = s.query(Trace).delete()
+        n = s.query(Trace).filter(Trace.user_id == user_id).delete()
         return n
 
 
 # ------------------------------------------------------------------- stats
-def stats(days: int = 30) -> dict[str, Any]:
+def stats(user_id: str, days: int = 30) -> dict[str, Any]:
     since = datetime.now(timezone.utc) - timedelta(days=days)
     with session_scope() as s:
         rows = s.scalars(
-            select(Trace).where(Trace.created_at >= since).order_by(Trace.created_at.desc()).limit(STATS_ROW_LIMIT)
+            select(Trace).where(Trace.user_id == user_id, Trace.created_at >= since).order_by(Trace.created_at.desc()).limit(STATS_ROW_LIMIT)
         ).all()
         top_contradicted = s.execute(
             select(TraceClaim.text, TraceClaim.explanation, Trace.created_at, Trace.id)
             .join(Trace, Trace.id == TraceClaim.trace_id)
-            .where(TraceClaim.verdict == "contradicted", Trace.created_at >= since)
+            .where(TraceClaim.verdict == "contradicted", Trace.user_id == user_id, Trace.created_at >= since)
             .order_by(Trace.created_at.desc())
             .limit(10)
         ).all()
@@ -257,25 +265,25 @@ def _policy(p: Policy) -> dict[str, Any]:
     }
 
 
-def list_policies(enabled_only: bool = False) -> list[dict[str, Any]]:
+def list_policies(user_id: str, enabled_only: bool = False) -> list[dict[str, Any]]:
     with session_scope() as s:
-        stmt = select(Policy).order_by(Policy.created_at)
+        stmt = select(Policy).where(Policy.user_id == user_id).order_by(Policy.created_at)
         if enabled_only:
             stmt = stmt.where(Policy.enabled.is_(True))
         return [_policy(p) for p in s.scalars(stmt).all()]
 
 
-def create_policy(data: dict[str, Any]) -> dict[str, Any]:
+def create_policy(user_id: str, data: dict[str, Any]) -> dict[str, Any]:
     with session_scope() as s:
-        p = Policy(**data)
+        p = Policy(user_id=user_id, **data)
         s.add(p)
         s.flush()
         return _policy(p)
 
 
-def update_policy(policy_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
+def update_policy(user_id: str, policy_id: str, data: dict[str, Any]) -> dict[str, Any] | None:
     with session_scope() as s:
-        p = s.get(Policy, policy_id)
+        p = _owned(s, Policy, policy_id, user_id)
         if p is None:
             return None
         for key, value in data.items():
@@ -284,9 +292,9 @@ def update_policy(policy_id: str, data: dict[str, Any]) -> dict[str, Any] | None
         return _policy(p)
 
 
-def delete_policy(policy_id: str) -> bool:
+def delete_policy(user_id: str, policy_id: str) -> bool:
     with session_scope() as s:
-        p = s.get(Policy, policy_id)
+        p = _owned(s, Policy, policy_id, user_id)
         if p is None:
             return False
         s.delete(p)
