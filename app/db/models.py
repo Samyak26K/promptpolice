@@ -1,4 +1,4 @@
-"""Tables: traces (one per evaluation), trace_claims (one per verified claim), policies."""
+"""Tables: traces, trace_claims, policies, users, tokens, link_codes, audit_log, app_settings."""
 
 from __future__ import annotations
 
@@ -98,6 +98,7 @@ class Policy(Base):
     rules: Mapped[list] = mapped_column(JSON, default=list)
     action: Mapped[str] = mapped_column(String(10))        # flag | warn | block
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_global: Mapped[bool] = mapped_column(Boolean, default=False, index=True)  # set by admins, applies to everyone
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 
@@ -111,6 +112,9 @@ class User(Base):
     kind: Mapped[str] = mapped_column(String(12), default="guest")          # guest | registered
     email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    role: Mapped[str] = mapped_column(String(12), default="user")             # user | admin | superadmin
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    daily_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)   # None = the service default
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -137,3 +141,28 @@ class LinkCode(Base):
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class AuditLog(Base):
+    """Every admin action: who did what to whom, and when."""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, index=True)
+    actor_id: Mapped[str | None] = mapped_column(String(32), nullable=True)   # kept even if the actor is deleted
+    actor_email: Mapped[str] = mapped_column(String(254), default="")
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    target_type: Mapped[str] = mapped_column(String(20), default="")
+    target_id: Mapped[str] = mapped_column(String(64), default="")
+    details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AppSetting(Base):
+    """Service-wide settings a super admin can change without redeploying (key -> JSON value)."""
+
+    __tablename__ = "app_settings"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[dict | list | int | str | bool | None] = mapped_column(JSON, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)

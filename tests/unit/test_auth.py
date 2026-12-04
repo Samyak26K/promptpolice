@@ -57,7 +57,8 @@ def test_register_turns_guest_into_account_and_keeps_data():
     res = g.post("/api/v1/auth/register", json={"email": addr, "password": "correct-horse"})
     assert res.status_code == 201
     acct = with_bearer(res.json()["token"])
-    assert acct.get("/api/v1/auth/me").json() == {"id": res.json()["user"]["id"], "kind": "registered", "email": addr}
+    me = acct.get("/api/v1/auth/me").json()
+    assert (me["id"], me["kind"], me["email"], me["role"]) == (res.json()["user"]["id"], "registered", addr, "user")
     assert acct.get("/api/v1/traces").json()["total"] == 1
 
 

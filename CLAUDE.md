@@ -13,6 +13,15 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-04 — Session 14: admin panel (admin + super admin)
+- **Roles:** `users.role` user | admin | superadmin, `users.suspended`, `users.daily_limit` (None = default, -1 = none, 0 = off). Columns added by `_add_missing_columns()`.
+- **Backend:** `app/admin/service.py` (overview, users list/detail, suspend + revoke tokens, sign out all, per-user limit, set role, delete user + data, guest cleanup, all checks, global policies, retention purge, audit), `app/admin/settings_store.py` (`app_settings` table, 30 s cache: signups_enabled, default_daily_limit, retention_days, store_checks), `app/admin/__main__.py` (`python -m app.admin create-superadmin EMAIL`, `list-admins`), `app/api/v1/routes/admin.py` (`/api/v1/admin/*`). `deps.require_admin / require_superadmin`; suspended users get 403 `ACCOUNT_SUSPENDED`; register returns 403 `SIGNUPS_CLOSED` when switched off; `/auth/me` includes role.
+- **Rules:** not on yourself; admins can't act on admins; last super admin can't be demoted; guests can't be admins; every change goes to `audit_log`.
+- **Global policies:** `policies.is_global` (user_id NULL). `/policies` returns own + global (read-only for users: update/delete 404); evaluate applies them; extension guard gets them through `/policies` (side panel labels them "Set by admin").
+- **Retention:** purged at startup and when the setting changes.
+- **Dashboard:** `pages/admin/` (Layout with tabs + role guard, Overview, Users, User detail with actions, All checks + check view, Settings + System, Audit log); `Policies.jsx` reused with `mode="global"`; user Policies show admin rules as "Set by admin". Sidebar "Admin" link only for admins.
+- **Tests:** `tests/unit/test_admin.py` (9). **54 pass.** Verified in the browser with a temporary super admin (overview, users, user detail, set limit → audit entry, settings); the test account and its audit rows were removed afterwards, so the database has no admins yet.
+
 ## 2026-12-04 — Session 13: disputed figures no longer "Wrong, 100% sure"
 - **Problem:** Perplexity's "Nile ≈ 6,650 km" was marked Wrong (100%) → 49/high risk, because Wikipedia now says 7,088 km. Measured quantities often have several accepted values.
 - **Fix, two layers** (`app/services/verification/verifier.py`):

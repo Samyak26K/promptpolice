@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
-import { api } from "../api/client";
+import { admin, api } from "../api/client";
 import { toast } from "../lib/toast";
 
 const CATEGORY = { pii: "Personal data", medical: "Medical", financial: "Financial", custom: "Custom" };
@@ -11,13 +11,19 @@ const ACTION = {
 };
 const BLANK = { name: "", category: "custom", rules: "", action: "warn" };
 
-export default function Policies() {
+const USER_API = { list: api.policies, create: api.createPolicy, update: api.updatePolicy, remove: api.deletePolicy };
+const GLOBAL_API = { list: admin.policies, create: admin.createPolicy, update: admin.updatePolicy, remove: admin.deletePolicy };
+
+/** mode "user": your own policies (+ read-only ones set by admins). mode "global": admin page, applies to everyone. */
+export default function Policies({ mode = "user" }) {
+  const isGlobal = mode === "global";
+  const src = isGlobal ? GLOBAL_API : USER_API;
   const [items, setItems] = useState(null);
   const [form, setForm] = useState(null); // { id?, name, category, rules, action }
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const load = () => api.policies().then(setItems).catch((e) => setError(e.message));
+  const load = () => src.list().then(setItems).catch((e) => setError(e.message));
   useEffect(() => {
     load();
   }, []);
@@ -33,8 +39,8 @@ export default function Policies() {
         rules: form.rules.split("\n").map((r) => r.trim()).filter(Boolean),
         action: form.action,
       };
-      if (form.id) await api.updatePolicy(form.id, body);
-      else await api.createPolicy(body);
+      if (form.id) await src.update(form.id, body);
+      else await src.create(body);
       toast(form.id ? "Policy saved" : "Policy added");
       setForm(null);
       load();
@@ -46,27 +52,28 @@ export default function Policies() {
   }
 
   async function toggle(p) {
-    await api.updatePolicy(p.id, { enabled: !p.enabled });
+    await src.update(p.id, { enabled: !p.enabled });
     load();
   }
 
   async function remove(p) {
     if (!window.confirm(`Delete the policy "${p.name}"?`)) return;
-    await api.deletePolicy(p.id);
+    await src.remove(p.id);
     toast("Policy deleted");
     load();
   }
 
   return (
     <>
-      <div className="crumbs"><span className="here">Policies</span></div>
+      {!isGlobal && <div className="crumbs"><span className="here">Policies</span></div>}
       <div className="page">
         <div className="page-head">
           <div>
-            <h1 className="title">Policies</h1>
+            <h1 className="title">{isGlobal ? "Policies for everyone" : "Policies"}</h1>
             <p className="lede">
-              Rules you care about. Each rule is a word, phrase or regular expression checked against the question and the answer on
-              every check, here and in the extension.
+              {isGlobal
+                ? "Rules that apply to every user, on every check and in the extension's typing guard. Users see them but can't change them."
+                : "Rules you care about. Each rule is a word, phrase or regular expression checked against the question and the answer on every check, here and in the extension."}
             </p>
           </div>
           {!form && (
@@ -118,14 +125,18 @@ export default function Policies() {
           </div>
         ) : items.length > 0 && (
           <section className="box" style={{ paddingTop: 12, paddingBottom: 8 }}>
-            <h2 className="box-h" style={{ margin: "6px 0 4px" }}>Your policies <span className="count">{items.length}</span></h2>
+            <h2 className="box-h" style={{ margin: "6px 0 4px" }}>{isGlobal ? "Policies for everyone" : "Your policies"} <span className="count">{items.length}</span></h2>
             <div className="rows fade-in">
               {items.map((p) => (
                 <div key={p.id} className={`policy ${p.enabled ? "" : "off"}`}>
+                  {!isGlobal && p.is_global ? (
+                    <span className="tag" title="Set by an administrator for everyone" style={{ marginTop: 2 }}>Set by admin</span>
+                  ) : (
                   <label className="switch" title={p.enabled ? "Turn off" : "Turn on"}>
                     <input type="checkbox" role="switch" checked={p.enabled} onChange={() => toggle(p)} aria-label={`${p.name} on`} />
                     <span />
                   </label>
+                  )}
                   <div className="grow">
                     <h3>{p.name}</h3>
                     <p className="desc">
@@ -134,6 +145,7 @@ export default function Policies() {
                     </p>
                     <div className="rules">{p.rules.map((r) => <code key={r}>{r}</code>)}</div>
                   </div>
+                  {!(p.is_global && !isGlobal) && (<>
                   <button className="btn icon" type="button" aria-label={`Edit ${p.name}`}
                     onClick={() => setForm({ id: p.id, name: p.name, category: p.category, action: p.action, rules: p.rules.join("\n") })}>
                     <Pencil aria-hidden="true" />
@@ -141,6 +153,7 @@ export default function Policies() {
                   <button className="btn icon danger" type="button" onClick={() => remove(p)} aria-label={`Delete ${p.name}`}>
                     <Trash2 aria-hidden="true" />
                   </button>
+                  </>)}
                 </div>
               ))}
             </div>

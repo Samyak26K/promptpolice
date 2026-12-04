@@ -229,7 +229,7 @@ function settingsView() {
   const s = state.settings;
   const toggles = TOGGLES.map(([k, t, h]) => `<label class="set"><span><b>${t}</b><span>${h}</span></span>
     <span class="switch"><input type="checkbox" role="switch" data-set="${k}" ${s[k] ? "checked" : ""} aria-label="${t}"><span></span></span></label>`).join("");
-  const rules = [...BUILTIN, ...(policies || []).map((p) => [p.name, "Your policy · synced from the dashboard", p.action])]
+  const rules = [...BUILTIN, ...(policies || []).map((p) => [p.name, p.is_global ? "Set by admin · applies to everyone" : "Your policy · synced from the dashboard", p.action])]
     .map(([n, h, a]) => `<div class="set" style="padding:9px 0"><span style="min-width:0"><b>${esc(n)}</b><span>${esc(h)}</span></span><span class="tag ${a === "block" ? "red" : a === "warn" ? "amber" : ""}">${a[0].toUpperCase() + a.slice(1)}</span></div>`).join("");
   const sites = ["ChatGPT", "Claude", "Gemini", "Perplexity", "Copilot"].map((n) => `<span class="tag" style="display:inline-flex;align-items:center;gap:5px;border-radius:999px;font-weight:400;padding:2px 10px"><span class="dot"></span>${n}</span>`).join("");
   const user = state.user;

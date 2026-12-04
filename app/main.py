@@ -102,6 +102,14 @@ app.include_router(api_v1_router, prefix="/api/v1")
 @app.on_event("startup")
 async def startup_diagnostics() -> None:
     init_db()
+    try:  # data retention set by the super admin (0 = keep forever)
+        from app.admin import service as admin_service, settings_store
+
+        removed = admin_service.purge_old_checks(int(settings_store.get("retention_days") or 0))
+        if removed:
+            print(f"- Retention: deleted {removed} old checks")
+    except Exception as exc:  # noqa: BLE001
+        print(f"- Retention skipped: {exc}")
     llm = await get_llm_client().get_status(force=True)
     wiki = await get_evidence_retriever().check_reachable()
     print("[VeriL STARTUP]")

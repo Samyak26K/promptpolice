@@ -60,7 +60,7 @@ async def logout(user: CurrentUser = Depends(current_user)):
 
 @router.get("/auth/me")
 async def me(user: CurrentUser = Depends(current_user)):
-    return {"id": user.id, "kind": user.kind, "email": user.email}
+    return {"id": user.id, "kind": user.kind, "email": user.email, "role": user.role, "daily_limit": user.daily_limit}
 
 
 @router.post("/auth/link-code", status_code=201)

@@ -10,16 +10,25 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from threading import Lock
 
-from app.core.config import settings
 from app.core.errors import AppError
 
 _counts: dict[tuple[str, str], int] = defaultdict(int)
 _lock = Lock()
 
 
-def check_daily_limit(user_id: str) -> None:
-    limit = settings.daily_check_limit
+def check_daily_limit(user_id: str, user_limit: int | None = None) -> None:
+    """user_limit: this user's own limit set by an admin (None = the service default)."""
+    if user_limit is not None:
+        limit = user_limit
+        if limit < 0:
+            return  # admin gave this user no limit
+    else:
+        from app.admin import settings_store
+
+        limit = settings_store.default_daily_limit()
     if limit <= 0:
+        if user_limit == 0:
+            raise AppError(code="DAILY_LIMIT", message="Checks are switched off for this account.", status_code=429)
         return
     day = datetime.now(timezone.utc).date().isoformat()
     with _lock:
@@ -33,6 +42,12 @@ def check_daily_limit(user_id: str) -> None:
                 status_code=429,
             )
         _counts[key] += 1
+
+
+def used_today(user_id: str) -> int:
+    day = datetime.now(timezone.utc).date().isoformat()
+    with _lock:
+        return _counts.get((user_id, day), 0)
 
 
 def reset_limits() -> None:

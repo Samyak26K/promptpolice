@@ -54,7 +54,19 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 
 def _user_out(u: User) -> dict:
-    return {"id": u.id, "kind": u.kind, "email": u.email, "created_at": u.created_at.isoformat()}
+    return {
+        "id": u.id,
+        "kind": u.kind,
+        "email": u.email,
+        "role": u.role or "user",
+        "suspended": bool(u.suspended),
+        "daily_limit": u.daily_limit,
+        "created_at": _utc(u.created_at).isoformat(),
+    }
+
+
+def _utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
 def _issue_token(session, user_id: str, label: str) -> str:
@@ -114,6 +126,10 @@ def register(email: str, password: str, current_user_id: str | None, label: str 
     """Create an account. If the caller is a guest, that guest *becomes* the account (data stays)."""
     email = _clean_email(email)
     _check_password(password)
+    from app.admin import settings_store
+
+    if not settings_store.get("signups_enabled"):
+        raise AppError(code="SIGNUPS_CLOSED", message="New accounts are switched off right now. You can keep using VeriL as a guest.", status_code=403)
     with session_scope() as s:
         if s.scalar(select(User).where(User.email == email)):
             raise AppError(code="EMAIL_TAKEN", message="An account with this email already exists. Sign in instead.", status_code=409)

@@ -325,6 +325,14 @@ h1.title { margin: 0; font-size: 36px; line-height: 1.2; font-weight: 700; lette
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .dashed { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 10px; font-size: 13.5px; color: var(--ink-2); }
 
+/* ---------- admin ---------- */
+.tabs { display: flex; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; border-bottom: 1px solid var(--border); margin: 6px 0 0; padding: 0 2px; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a { padding: 8px 12px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; white-space: nowrap; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color 0.15s ease, border-color 0.15s ease; }
+.tabs a:hover { color: var(--ink); }
+.tabs a.active { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.set-row .t { font-weight: 600; }
+
 /* ---------- toast ---------- */
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
 .toast { background: var(--box); border: 1px solid var(--border); box-shadow: var(--shadow); border-radius: 10px; padding: 10px 14px; animation: toast-in 0.22s ease both; }

@@ -75,12 +75,14 @@ The API and dashboard addresses the extension uses are in `chrome-extension/conf
 
 | Table | One row is… | Main columns |
 |---|---|---|
-| `users` | a person or a browser | `kind` (guest / registered), `email`, `password_hash` (scrypt, never the password) |
+| `users` | a person or a browser | `kind` (guest / registered), `email`, `password_hash` (scrypt, never the password), `role` (user / admin / superadmin), `suspended`, `daily_limit` |
 | `tokens` | a signed-in device (dashboard tab or extension) | `token_hash` (SHA-256 — the real token is never stored), `label`, `last_used_at`, `revoked` |
 | `link_codes` | a "View in dashboard" handoff | `code_hash`, `expires_at` (2 minutes), `used` (single use) |
 | `traces` | one checked answer | `user_id`, `source` (dashboard/extension/api), `platform`, **masked** prompt and response, model, latency, risk, score, faithfulness, hallucination rate, citation coverage, safety, relevance, toxicity, personal-data count, claim counts, full result JSON |
 | `trace_claims` | one claim inside a check | verdict, confidence, basis, explanation, evidence quote, cited sources |
-| `policies` | one user rule | `user_id`, name, category, rules (words or regex), action (block / warn / flag), enabled |
+| `policies` | one rule | `user_id`, name, category, rules (words or regex), action (block / warn / flag), enabled, `is_global` (set by an admin for everyone) |
+| `audit_log` | one admin action | who, what, target, details, time |
+| `app_settings` | one service setting | key, value (new accounts on/off, default daily limit, retention, save checks) |
 
 **How it works**
 - **No sign-up needed.** The first time the extension or dashboard talks to the API it gets a private **guest** account and a token (kept in the browser). Every check is saved under that user.
@@ -90,26 +92,32 @@ The API and dashboard addresses the extension uses are in `chrome-extension/conf
 - **Limits.** 200 checks per user per day (`DAILY_CHECK_LIMIT`) so one user can't use up the free AI quota.
 - Code: `app/db/models.py` (tables), `app/db/repository.py` (queries), `app/auth/service.py` (accounts and tokens).
 
-## 4. Super-admin panel (proposed — not built yet)
+## 4. Admin panel (built)
 
-Yes, a deployed multi-user app needs one. Proposed scope:
+**Two roles, one panel** (Dashboard → **Admin** in the sidebar, only visible to admins):
 
-**Access**
-- New column `users.role` (`user` / `admin` / `superadmin`). The first superadmin is created from the command line (`python -m app.admin create-superadmin you@example.com`), never from the web.
-- Admin pages live in the same dashboard under `/admin`, shown only to admins; every `/api/v1/admin/*` endpoint checks the role on the server.
-- Every admin action is written to an **audit log** table (who, what, when, target).
+| | Admin | Super admin |
+|---|---|---|
+| Overview (users, checks, risk, AI providers, sites) | ✅ | ✅ |
+| Users: search/filter, open a user, see devices and checks | ✅ | ✅ |
+| Suspend / unsuspend (also signs them out) | ✅ normal users | ✅ anyone but themselves |
+| Sign out on all devices · per-user daily limit | ✅ normal users | ✅ |
+| All checks across users · delete a check | ✅ | ✅ |
+| Policies for everyone (apply to every user and the extension) | ✅ | ✅ |
+| Audit log (every admin action, can't be edited) | ✅ | ✅ |
+| Change roles (make admin / super admin) | – | ✅ |
+| Delete a user and all their data | – | ✅ |
+| Service settings: new accounts on/off, save checks on/off, default daily limit, keep checks for N days, clean up unused guests | read only | ✅ |
 
-**Pages**
-1. **Overview** — total users (guest vs registered), checks today / this week, high-risk share, average reliability, error rate, AI provider status (Gemini, Groq backup), how often the backup was needed.
-2. **Users** — search by email; columns: kind, role, created, last active, checks, devices. Actions: view, **suspend / unsuspend**, **sign out all devices** (revoke tokens), change daily limit, make admin, delete user and data. Guests older than N days with no checks can be cleaned up in bulk.
-3. **User detail** — their devices (token labels, last used), recent checks (masked), policies, usage over time.
-4. **Checks** — all checks across users (masked text only), filter by risk / model / platform / date; open any result. For finding bad verdicts and support requests.
-5. **Global policies** — rules that apply to **everyone** (e.g. organisation-wide "never send Aadhaar numbers"), shown in the extension as built-in rules.
-6. **Settings** — default daily limit, sign-ups on/off, which AI models to use and in what order, evidence sources on/off, data retention (auto-delete checks older than N days).
-7. **System** — API health, AI calls per provider, rate-limit errors, slowest checks, database size; export of anonymised stats for the project report.
-8. **Audit log** — every admin action.
+Safety rules: nobody can suspend/delete/change their own account; admins can't touch other admins; there is always at least one super admin; only registered accounts (with an email) can be admins; the server checks the role on every request.
 
-Estimated work: about 2–3 days (role + endpoints + 6–8 dashboard pages + tests).
+**Create the first super admin** (command line only, never from the web):
+```powershell
+.venv\Scripts\python.exe -m app.admin create-superadmin you@example.com
+```
+It asks for a password if the account doesn't exist yet, or promotes your existing account. Then sign in on the dashboard with that email. `python -m app.admin list-admins` shows who has admin rights.
+
+Code: `app/admin/` (service, settings store, command line), `app/api/v1/routes/admin.py`, `frontend/src/pages/admin/`. New tables `audit_log`, `app_settings`; new columns `users.role`, `users.suspended`, `users.daily_limit`, `policies.is_global`.
 
 ## 5. Feature list — old project vs new version
 

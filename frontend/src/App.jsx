@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { BarChart3, History as HistoryIcon, ScanText, Settings as SettingsIcon, ShieldCheck, User } from "lucide-react";
+import { BarChart3, History as HistoryIcon, KeyRound, ScanText, Settings as SettingsIcon, ShieldCheck, User } from "lucide-react";
 import { api } from "./api/client";
 import { useAuth } from "./lib/auth";
 import { Toasts } from "./lib/toast";
@@ -12,6 +12,12 @@ import Policies from "./pages/Policies";
 import Settings from "./pages/Settings";
 import SignIn from "./pages/SignIn";
 import LinkDevice from "./pages/LinkDevice";
+import AdminLayout from "./pages/admin/AdminLayout";
+import AdminOverview from "./pages/admin/AdminOverview";
+import AdminUsers from "./pages/admin/AdminUsers";
+import AdminUser from "./pages/admin/AdminUser";
+import { AdminCheck, AdminChecks } from "./pages/admin/AdminChecks";
+import { AdminAudit, AdminSettings } from "./pages/admin/AdminSettings";
 
 const NAV = [
   { to: "/", label: "Check an answer", icon: ScanText, end: true },
@@ -83,6 +89,14 @@ function Sidebar({ health }) {
             </NavLink>
           </li>
         ))}
+        {(user?.role === "admin" || user?.role === "superadmin") && (
+          <li>
+            <NavLink to="/admin">
+              <KeyRound aria-hidden="true" />
+              Admin
+            </NavLink>
+          </li>
+        )}
       </ul>
 
       {recent.length > 0 && (
@@ -133,6 +147,16 @@ export default function App() {
           <Route path="/settings" element={<Settings health={health} />} />
           <Route path="/signin" element={<SignIn />} />
           <Route path="/link" element={<LinkDevice />} />
+          <Route path="/admin" element={<AdminLayout />}>
+            <Route index element={<AdminOverview />} />
+            <Route path="users" element={<AdminUsers />} />
+            <Route path="users/:id" element={<AdminUser />} />
+            <Route path="checks" element={<AdminChecks />} />
+            <Route path="checks/:id" element={<AdminCheck />} />
+            <Route path="policies" element={<Policies mode="global" />} />
+            <Route path="settings" element={<AdminSettings />} />
+            <Route path="audit" element={<AdminAudit />} />
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

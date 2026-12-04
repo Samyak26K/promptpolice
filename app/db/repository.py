@@ -133,6 +133,7 @@ def list_traces(
 
 
 def _owned(s, model, obj_id: str, user_id: str):
+    """The object if it belongs to this user (global policies belong to no one here)."""
     obj = s.get(model, obj_id)
     return obj if obj is not None and obj.user_id == user_id else None
 
@@ -140,21 +141,30 @@ def _owned(s, model, obj_id: str, user_id: str):
 def get_trace(user_id: str, trace_id: str) -> dict[str, Any] | None:
     with session_scope() as s:
         t = _owned(s, Trace, trace_id, user_id)
-        if t is None:
-            return None
-        return {
-            **_summary(t),
-            "prompt": t.prompt,
-            "response": t.response,
-            "request_id": t.request_id,
-            "relevance": t.relevance,
-            "toxicity": t.toxicity,
-            "safety": t.safety,
-            "citation_coverage": t.citation_coverage,
-            "supported": t.supported,
-            "unclear": t.unclear,
-            "result": t.result,
-        }
+        return _detail(t) if t is not None else None
+
+
+def get_trace_any(trace_id: str) -> dict[str, Any] | None:
+    """Admin only: a check by id, whoever owns it."""
+    with session_scope() as s:
+        t = s.get(Trace, trace_id)
+        return {**_detail(t), "user_id": t.user_id} if t is not None else None
+
+
+def _detail(t: Trace) -> dict[str, Any]:
+    return {
+        **_summary(t),
+        "prompt": t.prompt,
+        "response": t.response,
+        "request_id": t.request_id,
+        "relevance": t.relevance,
+        "toxicity": t.toxicity,
+        "safety": t.safety,
+        "citation_coverage": t.citation_coverage,
+        "supported": t.supported,
+        "unclear": t.unclear,
+        "result": t.result,
+    }
 
 
 def delete_trace(user_id: str, trace_id: str) -> bool:
@@ -260,17 +270,25 @@ def _policy(p: Policy) -> dict[str, Any]:
         "rules": p.rules,
         "action": p.action,
         "enabled": p.enabled,
+        "is_global": bool(p.is_global),
         "created_at": _as_utc(p.created_at).isoformat(),
         "updated_at": _as_utc(p.updated_at).isoformat(),
     }
 
 
-def list_policies(user_id: str, enabled_only: bool = False) -> list[dict[str, Any]]:
+def list_policies(user_id: str, enabled_only: bool = False, include_global: bool = True) -> list[dict[str, Any]]:
+    """The user's own policies, then (read-only for them) the global ones admins set for everyone."""
     with session_scope() as s:
-        stmt = select(Policy).where(Policy.user_id == user_id).order_by(Policy.created_at)
+        stmt = select(Policy).where(Policy.user_id == user_id, Policy.is_global.is_(False)).order_by(Policy.created_at)
         if enabled_only:
             stmt = stmt.where(Policy.enabled.is_(True))
-        return [_policy(p) for p in s.scalars(stmt).all()]
+        own = [_policy(p) for p in s.scalars(stmt).all()]
+        if not include_global:
+            return own
+        gstmt = select(Policy).where(Policy.is_global.is_(True)).order_by(Policy.created_at)
+        if enabled_only:
+            gstmt = gstmt.where(Policy.enabled.is_(True))
+        return own + [_policy(p) for p in s.scalars(gstmt).all()]
 
 
 def create_policy(user_id: str, data: dict[str, Any]) -> dict[str, Any]:

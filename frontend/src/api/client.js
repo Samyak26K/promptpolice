@@ -131,3 +131,27 @@ export const api = {
   redeemLinkCode: (code) => request("/api/v1/auth/link-code/redeem", { method: "POST", body: { code, label: "dashboard" } }),
   deleteMyData: () => request("/api/v1/me/data", { method: "DELETE" }),
 };
+
+/** Admin panel (server checks the role on every call). */
+export const admin = {
+  overview: (days) => request("/api/v1/admin/overview", { query: { days } }),
+  users: (query) => request("/api/v1/admin/users", { query }),
+  user: (id) => request(`/api/v1/admin/users/${encodeURIComponent(id)}`),
+  suspend: (id, suspended, reason = "") => request(`/api/v1/admin/users/${encodeURIComponent(id)}/suspend`, { method: "POST", body: { suspended, reason } }),
+  signOutAll: (id) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/sign-out`, { method: "POST" }),
+  setLimit: (id, daily_limit) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/limit`, { method: "PATCH", body: { daily_limit } }),
+  setRole: (id, role) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/role`, { method: "PATCH", body: { role } }),
+  deleteUser: (id) => request(`/api/v1/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  cleanupGuests: (older_than_days) => request("/api/v1/admin/users/cleanup-guests", { method: "POST", body: { older_than_days } }),
+  checks: (query) => request("/api/v1/admin/checks", { query }),
+  check: (id) => request(`/api/v1/admin/checks/${encodeURIComponent(id)}`),
+  deleteCheck: (id) => request(`/api/v1/admin/checks/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  policies: () => request("/api/v1/admin/policies"),
+  createPolicy: (p) => request("/api/v1/admin/policies", { method: "POST", body: p }),
+  updatePolicy: (id, p) => request(`/api/v1/admin/policies/${encodeURIComponent(id)}`, { method: "PATCH", body: p }),
+  deletePolicy: (id) => request(`/api/v1/admin/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  settings: () => request("/api/v1/admin/settings"),
+  saveSettings: (body) => request("/api/v1/admin/settings", { method: "PUT", body }),
+  audit: (query) => request("/api/v1/admin/audit", { query }),
+  system: () => request("/api/v1/admin/system"),
+};

@@ -68,6 +68,19 @@ def _add_missing_columns() -> None:
                 if "user_id" not in cols:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN user_id VARCHAR(32)"))
                     conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_user_id ON {table} (user_id)"))
+        # admin panel (roles, suspension, per-user limits, global policies)
+        added = {
+            "users": [("role", "VARCHAR(12) DEFAULT 'user' NOT NULL"), ("suspended", "BOOLEAN DEFAULT FALSE NOT NULL"),
+                      ("daily_limit", "INTEGER")],
+            "policies": [("is_global", "BOOLEAN DEFAULT FALSE NOT NULL")],
+        }
+        for table, columns in added.items():
+            if table not in inspector.get_table_names():
+                continue
+            have = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns:
+                if name not in have:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 @contextmanager

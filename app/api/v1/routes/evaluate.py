@@ -30,7 +30,7 @@ async def evaluate(
     pipeline: EvaluationPipeline = Depends(get_evaluation_pipeline),
     user: CurrentUser = Depends(current_user),
 ) -> EvaluateResponse:
-    check_daily_limit(user.id)
+    check_daily_limit(user.id, user.daily_limit)
     policies = list(payload.policies)
     if payload.use_saved_policies:
         try:
@@ -51,7 +51,9 @@ async def evaluate(
     if isinstance(result, dict):  # test doubles may return plain dicts
         result = EvaluateResponse.model_validate(result)
 
-    if payload.store and settings.store_traces:
+    from app.admin import settings_store
+
+    if payload.store and settings.store_traces and settings_store.get("store_checks"):
         try:
             result.meta.trace_id = await asyncio.to_thread(
                 repository.save_trace,
@@ -74,7 +76,7 @@ async def optimize_prompt(
     llm_client: LLMClient = Depends(get_llm_client),
     user: CurrentUser = Depends(current_user),
 ) -> PromptOptimizeResponse:
-    check_daily_limit(user.id)
+    check_daily_limit(user.id, user.daily_limit)
     optimizer_instruction = """
 You are an expert AI prompt engineer.
 
