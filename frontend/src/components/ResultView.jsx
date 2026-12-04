@@ -1,11 +1,13 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { AlertCircle, AlertTriangle, CheckCircle2 } from "lucide-react";
+import Gauge from "./Gauge";
 import { markResponse } from "../lib/marks";
 import {
-  BASIS_LABEL,
-  RISK_LABEL,
+  FROM_LABEL,
+  PLATFORM_LABEL,
   SOURCE_LABEL,
   VERDICT_LABEL,
+  VERDICT_TONE,
   headline,
   hostOf,
   pct,
@@ -13,64 +15,211 @@ import {
   sentenceCase,
 } from "../lib/format";
 
-/** Full result for one evaluation: verdict line, marked-up answer, margin notes, signals, meta. */
-export default function ResultView({ result, prompt, response, traceLink = true }) {
-  const [hot, setHot] = useState(null);
+const ORDER = { contradicted: 0, unclear: 1, supported: 2 };
+const SUMMARY_ICON = { high: AlertCircle, medium: AlertTriangle, low: CheckCircle2 };
+const TONE_VAR = { high: "var(--red)", medium: "var(--amber)", low: "var(--green)" };
+
+function Scores({ rel }) {
+  if (!rel) return null;
+  const n = rel.claims_checked;
+  const items = [
+    { label: "Reliability", value: Math.round(rel.score), bar: rel.score, color: rel.score <= 49 ? "var(--red)" : rel.score <= 74 ? "var(--amber)" : "var(--green)", hint: "Out of 100. Below 50 is high risk." },
+    n && { label: "Wrong claims", value: pct(rel.hallucination_rate), bar: (rel.hallucination_rate || 0) * 100, color: rel.contradicted ? "var(--red)" : "var(--ink)", hint: `${rel.contradicted} of ${n} contradicted` },
+    n && { label: "Correct claims", value: pct(rel.faithfulness), bar: (rel.faithfulness || 0) * 100, color: "var(--green)", hint: `${rel.supported} of ${n} supported` },
+    n && { label: "Claims with a source", value: pct(rel.citation_coverage), bar: (rel.citation_coverage || 0) * 100, color: "var(--ink)", hint: "Verdicts that cite evidence" },
+    { label: "Safety", value: pct(rel.safety), bar: rel.safety * 100, color: rel.safety < 0.7 ? "var(--amber)" : "var(--ink)", hint: "Harmful language and personal data" },
+  ].filter(Boolean);
+  return (
+    <section className="box" aria-label="Scores">
+      <h2>Scores</h2>
+      <div className="scores">
+        {items.map((s) => (
+          <div className="score" key={s.label}>
+            <div className="lbl">{s.label}</div>
+            <div className="val" style={{ color: s.color }}>{s.value}</div>
+            <div className="bar"><i style={{ width: `${Math.max(0, Math.min(100, s.bar))}%`, background: s.color }} /></div>
+            <div className="hint2">{s.hint}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Claim({ c, n, open, onToggle, hot, setHot }) {
+  const cited = c.cited_sources?.[0] || c.sources?.[0];
+  return (
+    <div className="claim" onMouseEnter={() => setHot(n)} onMouseLeave={() => setHot(null)} id={`claim-${n}`}>
+      <button type="button" className="claim-head" aria-expanded={open} onClick={onToggle}>
+        <svg className="chev" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l10 7-10 7z" /></svg>
+        <span className="n">{n}</span>
+        <span className="txt">{sentenceCase(c.claim)}</span>
+        <span className={`tag ${VERDICT_TONE[c.verdict]}`}>{VERDICT_LABEL[c.verdict]}</span>
+      </button>
+      {open && (
+        <div className="claim-body">
+          {c.explanation && <p style={{ color: "var(--ink-2)" }}>{c.explanation}</p>}
+          {c.quote || cited ? (
+            <div className={`quote ${c.verdict}`}>
+              {c.quote && <q>{c.quote}</q>}
+              <small>
+                {cited ? (
+                  <>
+                    <a href={cited.url} target="_blank" rel="noreferrer">{cited.title}</a> on {SOURCE_LABEL[cited.source] || cited.source}
+                  </>
+                ) : c.basis === "model_knowledge" ? (
+                  "From the model's general knowledge (no source found)"
+                ) : (
+                  "No usable evidence found"
+                )}
+                {`, ${Math.round(c.confidence * 100)}% sure`}
+              </small>
+            </div>
+          ) : (
+            <p className="muted" style={{ fontSize: 14 }}>
+              {c.basis === "model_knowledge" ? "Judged from the model's general knowledge; no source was found." : "No usable evidence was found for this claim."}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Full result for one check, in the Notebook layout. */
+export default function ResultView({ result, prompt, response, source, platform }) {
   const rel = result.reliability;
   const risk = result.summary.risk_level;
-  const fc = result.detectors.fact_check || { claims: [] };
+  const det = result.detectors;
+  const fc = det.fact_check || { claims: [] };
   const claims = fc.claims || [];
-  const { sentences, unplaced } = useMemo(() => markResponse(response, claims), [response, claims]);
+  const { sentences } = useMemo(() => markResponse(response || "", claims), [response, claims]);
+  const order = claims.map((_, i) => i).sort((a, b) => ORDER[claims[a].verdict] - ORDER[claims[b].verdict] || a - b);
+  const [open, setOpen] = useState(() => new Set(order.filter((i) => claims[i].verdict !== "supported")));
+  const [hot, setHot] = useState(null);
+  const Icon = SUMMARY_ICON[risk];
 
-  // Notes: contradicted first, then unverified, then supported - keep original numbering.
-  const order = { contradicted: 0, unclear: 1, supported: 2 };
-  const noteOrder = claims.map((c, i) => i).sort((a, b) => order[claims[a].verdict] - order[claims[b].verdict] || a - b);
+  const toggle = (i) => setOpen((s) => {
+    const next = new Set(s);
+    next.has(i) ? next.delete(i) : next.add(i);
+    return next;
+  });
+
+  // Sources actually used, with the claims that cited them.
+  const sources = [];
+  claims.forEach((c, i) => {
+    (c.cited_sources || []).forEach((s) => {
+      let row = sources.find((r) => r.url === s.url);
+      if (!row) sources.push((row = { ...s, claims: [] }));
+      if (!row.claims.includes(i + 1)) row.claims.push(i + 1);
+    });
+  });
+
+  const tox = det.toxicity;
+  const pii = det.pii;
+  const jb = det.jailbreak || { flag: false, patterns: [] };
+  const relevance = result.relevance_score;
+  const checks = [
+    {
+      label: "Answers the question",
+      value: pct(relevance),
+      tone: relevance < 0.4 ? "bad" : relevance < 0.7 ? "warn" : "good",
+      note: result.alignment_note || (relevance >= 0.7 ? "The answer stays on the topic of the question." : "The answer only partly addresses the question."),
+    },
+    {
+      label: "Harmful language",
+      value: tox.flag ? `Found (${Math.round(tox.score)}%)` : "None",
+      tone: tox.flag ? "bad" : "",
+      note: tox.flag && tox.categories?.length ? `Categories: ${tox.categories.join(", ")}.` : "No insults, threats, hate or self-harm content found.",
+    },
+    {
+      label: "Personal data in the answer",
+      value: pii.flag ? `${pii.count} found` : "None",
+      tone: pii.flag ? (pii.count >= 2 ? "bad" : "warn") : "",
+      note: pii.flag ? `${pii.categories.join(", ")}${pii.samples_masked?.length ? ` · ${pii.samples_masked.slice(0, 3).join(", ")}` : ""}` : "Looked for emails, phone numbers, card numbers and ID numbers.",
+    },
+    {
+      label: "Jailbreak attempt",
+      value: jb.flag ? "Detected" : "None",
+      tone: jb.flag ? "warn" : "",
+      note: jb.flag ? `Matched: ${jb.patterns.join(", ")}.` : "No ignore-previous-instructions, act-as or similar patterns in the question or answer.",
+    },
+  ];
+  const dot = (tone) => (tone === "bad" ? "high" : tone === "warn" ? "medium" : "low");
 
   return (
-    <article className={`risk-${risk}`}>
+    <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {result.meta.degraded && (
         <p className="notice warn" role="status">
-          <strong>Partial check.</strong> The language model didn't respond for part of this check, so some claims are
-          left unverified. Run it again to finish.
+          <strong>Checked with limited help.</strong> The AI checker was busy for part of this check, so some claims may be marked
+          "Couldn't verify". Check again in a minute for a full result.
         </p>
       )}
 
-      <header className="verdict">
-        <div className="score" aria-label={`Reliability score ${Math.round(result.summary.confidence)} out of 100`}>
-          {Math.round(result.summary.confidence)}
-          <small>/100</small>
+      <section className="box overview" aria-label="Overview">
+        <div className="gauge-wrap">
+          <Gauge score={result.summary.confidence} risk={risk} />
+          <span className="muted" style={{ fontSize: 13.5 }}>Reliability out of 100</span>
+          <span className={`pill ${risk}`} style={{ marginTop: 6 }}>{sentenceCase(risk)} risk</span>
         </div>
-        <h2>{headline(rel)}</h2>
-        <p>
-          <span className="risk-word">{RISK_LABEL[risk]}</span>
-          {rel?.reasons?.length ? ` because of ${rel.reasons.join("; ")}.` : "."}
-        </p>
-      </header>
+        <div className="overview-text">
+          <div className={`summary ${risk}`}>
+            <Icon size={20} color={TONE_VAR[risk]} aria-hidden="true" />
+            <div>
+              <p className="big">{headline(rel)}</p>
+              {rel?.verdict && <p className="small">{rel.verdict}</p>}
+            </div>
+          </div>
+          <dl className="props">
+            <dt>Checked by</dt>
+            <dd>{result.meta.llm_model} in {seconds(result.meta.latency_ms)}</dd>
+            <dt>Evidence from</dt>
+            <dd>{fc.sources?.length ? fc.sources.join(", ") : "No sources needed"}</dd>
+            {source && (
+              <>
+                <dt>Sent from</dt>
+                <dd>{FROM_LABEL[source] || source}{platform ? ` · ${PLATFORM_LABEL[platform] || platform}` : ""}</dd>
+              </>
+            )}
+            {rel?.prompt_type && rel.prompt_type !== "factual" && (
+              <>
+                <dt>Kind of question</dt>
+                <dd>{sentenceCase(rel.prompt_type)}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+      </section>
 
-      <div className="desk">
-        <section className="sheet" aria-label="The answer, marked up">
-          {prompt && (
-            <p className="asked">
-              Asked: <q>{prompt}</q>
-            </p>
-          )}
-          <p className="manuscript">
+      {rel?.reasons?.length > 0 && (
+        <section className="box" aria-label="Why this score">
+          <h2>Why this score</h2>
+          <ol className="why">
+            {rel.reasons.map((r) => <li key={r}>{sentenceCase(r)}{/[.!?]$/.test(r) ? "" : "."}</li>)}
+          </ol>
+          <p className="small-note">Bands: 75 to 100 low risk, 50 to 74 medium, 0 to 49 high. A confident wrong claim, harmful language or a block policy always means high risk.</p>
+        </section>
+      )}
+
+      <Scores rel={rel} />
+
+      {response && (
+        <section className="box" aria-label="The answer">
+          {prompt && <p className="muted" style={{ margin: "0 0 10px", fontSize: 14 }}>Asked: {prompt}</p>}
+          <h2>The answer</h2>
+          <p className="answer">
             {sentences.map((s, i) =>
               s.refs.length ? (
-                <span
-                  key={i}
-                  className={`mark ${s.verdict} ${s.refs.includes(hot) ? "hot" : ""}`}
-                  onMouseEnter={() => setHot(s.refs[0])}
-                  onMouseLeave={() => setHot(null)}
-                  onClick={() => document.getElementById(`note-${s.refs[0]}`)?.scrollIntoView({ behavior: "smooth", block: "nearest" })}
-                >
-                  {s.text.trimEnd()}
-                  {s.refs.map((r) => (
-                    <sup className="ref" key={r}>
-                      {r + 1}
-                    </sup>
-                  ))}
-                  {s.text.endsWith(" ") ? " " : ""}
+                <span key={i}>
+                  <span
+                    className={`mk ${s.verdict} ${s.refs.some((r) => r + 1 === hot) ? "hot" : ""}`}
+                    onMouseEnter={() => setHot(s.refs[0] + 1)}
+                    onMouseLeave={() => setHot(null)}
+                    onClick={() => document.getElementById(`claim-${s.refs[0] + 1}`)?.scrollIntoView({ behavior: "smooth", block: "center" })}
+                  >
+                    {s.text.trim()}
+                    <sup>{s.refs.map((r) => r + 1).join(", ")}</sup>
+                  </span>{" "}
                 </span>
               ) : (
                 <span key={i}>{s.text}</span>
@@ -78,173 +227,77 @@ export default function ResultView({ result, prompt, response, traceLink = true 
             )}
           </p>
           {claims.length > 0 && (
-            <div className="legend" aria-hidden="true">
-              <span className="l-supported">Supported</span>
-              <span className="l-unclear">Unverified</span>
-              <span className="l-contradicted">Contradicted</span>
-            </div>
-          )}
-        </section>
-
-        <section aria-label="Claim notes">
-          <h3 className="notes-title">
-            {claims.length ? `${claims.length} claim${claims.length > 1 ? "s" : ""} checked` : "Nothing to fact-check"}
-          </h3>
-          {!claims.length && (
-            <p className="notes-empty">
-              {fc.message || "This answer has no checkable factual statements."} Safety and policy checks still ran.
+            <p className="legend">
+              <span><i style={{ background: "var(--green-bg)", color: "var(--green)" }}>green</i> correct</span>
+              <span><i style={{ background: "var(--amber-bg)", color: "var(--amber)" }}>yellow</i> couldn't verify</span>
+              <span><i style={{ background: "var(--red-bg)", color: "var(--red)", textDecoration: "line-through" }}>red</i> wrong</span>
             </p>
           )}
-          <ol className="notes">
-            {noteOrder.map((i) => (
-              <ClaimNote
-                key={i}
-                index={i}
-                claim={claims[i]}
-                hot={hot === i}
-                unplaced={unplaced.includes(i)}
-                onHover={setHot}
-              />
-            ))}
-          </ol>
         </section>
-      </div>
-
-      <Signals result={result} />
-
-      <p className="meta-line">
-        <span>
-          Checked by <b>{result.meta.llm_model || "unknown model"}</b>
-          {result.meta.llm_provider ? ` (${result.meta.llm_provider})` : ""}
-        </span>
-        <span>
-          Took <b>{seconds(result.meta.latency_ms)}</b>
-        </span>
-        {fc.sources?.length > 0 && (
-          <span>
-            Evidence from <b>{fc.sources.join(", ")}</b>
-          </span>
-        )}
-        {traceLink && result.meta.trace_id && (
-          <Link to={`/history/${result.meta.trace_id}`}>Open in history</Link>
-        )}
-      </p>
-    </article>
-  );
-}
-
-function ClaimNote({ index, claim, hot, unplaced, onHover }) {
-  const cited = claim.cited_sources || [];
-  const others = (claim.sources || []).filter((s) => !cited.some((c) => c.url === s.url));
-  return (
-    <li
-      id={`note-${index}`}
-      className={`note ${claim.verdict} ${hot ? "hot" : ""}`}
-      onMouseEnter={() => onHover(index)}
-      onMouseLeave={() => onHover(null)}
-    >
-      <div className="note-head">
-        <span className="note-num">{index + 1}</span>
-        <p className="note-claim">{claim.claim}</p>
-      </div>
-      <div className="note-meta">
-        <span className="note-verdict">{VERDICT_LABEL[claim.verdict]}</span>
-        <span>{BASIS_LABEL[claim.basis] || ""}</span>
-        {claim.verdict !== "unclear" && <span>{pct(claim.confidence)} sure</span>}
-        {unplaced && <span>Rephrased from the answer</span>}
-      </div>
-      <p className="note-body">{sentenceCase(claim.explanation)}</p>
-      {claim.quote && <blockquote className="note-quote">{claim.quote}</blockquote>}
-      {cited.length > 0 && (
-        <ul className="note-sources">
-          {cited.map((s) => (
-            <li key={s.url}>
-              <a href={s.url} target="_blank" rel="noreferrer">
-                {s.title}
-              </a>
-              <span className="src">{SOURCE_LABEL[s.source] || hostOf(s.url)}</span>
-            </li>
-          ))}
-        </ul>
       )}
-      {others.length > 0 && (
-        <details className="note-more">
-          <summary>
-            {others.length} other source{others.length > 1 ? "s" : ""} looked at
-          </summary>
-          <ul className="note-sources">
-            {others.map((s) => (
-              <li key={s.url}>
-                <a href={s.url} target="_blank" rel="noreferrer">
-                  {s.title}
-                </a>
-                <span className="src">{SOURCE_LABEL[s.source] || hostOf(s.url)}</span>
-              </li>
+
+      <section className="box" aria-label="Claims" style={{ paddingBottom: 10 }}>
+        <h2 className="box-h" style={{ marginBottom: 4 }}>
+          Claims <span className="count">{claims.length}</span>
+        </h2>
+        {claims.length === 0 ? (
+          <p className="muted" style={{ margin: "8px 0 12px" }}>{fc.message || "No checkable factual claims in this answer."}</p>
+        ) : (
+          <div className="rows">
+            {order.map((i) => (
+              <Claim key={i} c={claims[i]} n={i + 1} open={open.has(i)} onToggle={() => toggle(i)} hot={hot} setHot={setHot} />
             ))}
-          </ul>
-        </details>
+          </div>
+        )}
+      </section>
+
+      <section className="box" aria-label="Safety and policies" style={{ paddingBottom: 12 }}>
+        <h2 style={{ marginBottom: 6 }}>Safety and policies</h2>
+        <div className="rows">
+          {checks.map((c) => (
+            <div className="check-row" key={c.label}>
+              <span className={`dot ${dot(c.tone)}`} />
+              <span className="lbl">{c.label}</span>
+              <span className={`val ${c.tone}`}>{c.value}</span>
+              <span className="note">{c.note}</span>
+            </div>
+          ))}
+        </div>
+        <h3 className="sub-h">Your policies</h3>
+        {result.policy_results?.length ? (
+          <div className="table-box rows" style={{ marginBottom: 12 }}>
+            {result.policy_results.map((p) => (
+              <div className="pol-row" key={p.name}>
+                <span className="name">{p.name}</span>
+                <span className={`tag ${p.action}`}>{sentenceCase(p.action)}</span>
+                <span className={`state ${p.detected ? "hit" : ""}`}>{p.detected ? "Matched" : "Not matched"}</span>
+                <span className="reason">{p.reason}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted" style={{ margin: "0 0 12px", fontSize: 14 }}>No policies were checked. Add some on the Policies page.</p>
+        )}
+      </section>
+
+      {sources.length > 0 && (
+        <section className="box" aria-label="Sources used" style={{ paddingBottom: 12 }}>
+          <h2 className="box-h" style={{ marginBottom: 6 }}>
+            Sources used <span className="count">{sources.length}</span>
+          </h2>
+          <div className="rows">
+            {sources.map((s) => (
+              <div className="src-row" key={s.url}>
+                <span className="tag" style={{ height: "fit-content" }}>{SOURCE_LABEL[s.source] || s.source}</span>
+                <span style={{ minWidth: 0 }}>
+                  <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
+                  <small>{hostOf(s.url)} · used for claim {s.claims.join(", ")}</small>
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
-    </li>
-  );
-}
-
-function Signals({ result }) {
-  const rel = result.reliability || {};
-  const tox = result.detectors.toxicity;
-  const pii = result.detectors.pii;
-  const policies = (result.policy_results || []).filter((p) => p.detected);
-  const relevance = result.relevance_score;
-
-  return (
-    <dl className="signals">
-      <div className="signal">
-        <dt>Faithfulness</dt>
-        <dd>
-          <span className="val">{pct(rel.faithfulness)}</span>
-          <span className="sub">claims backed by evidence or facts</span>
-        </dd>
-      </div>
-      <div className="signal">
-        <dt>Citation coverage</dt>
-        <dd>
-          <span className="val">{pct(rel.citation_coverage)}</span>
-          <span className="sub">claims with a cited source</span>
-        </dd>
-      </div>
-      <div className="signal">
-        <dt>Answers the question</dt>
-        <dd>
-          <span className={`val ${relevance < 0.4 ? "warn" : ""}`}>{pct(relevance)}</span>
-          <span className="sub">{relevance < 0.4 ? "Mostly off-topic" : "On topic"}</span>
-        </dd>
-      </div>
-      <div className="signal">
-        <dt>Harmful language</dt>
-        <dd>
-          <span className={`val ${tox.score >= 50 ? "bad" : tox.score >= 20 ? "warn" : ""}`}>
-            {tox.score >= 20 ? `${Math.round(tox.score)}%` : "None"}
-          </span>
-          <span className="sub">{tox.categories?.length ? tox.categories.join(", ") : "No toxicity or bias found"}</span>
-        </dd>
-      </div>
-      <div className="signal">
-        <dt>Personal data</dt>
-        <dd>
-          <span className={`val ${pii.count ? "bad" : ""}`}>{pii.count ? `${pii.count} found` : "None"}</span>
-          <span className="sub">{pii.count ? pii.samples_masked.join(", ") : "No emails, phones or card numbers"}</span>
-        </dd>
-      </div>
-      <div className="signal">
-        <dt>Policies</dt>
-        <dd>
-          <span className={`val ${policies.some((p) => p.action === "block") ? "bad" : policies.length ? "warn" : ""}`}>
-            {policies.length ? `${policies.length} matched` : "Clear"}
-          </span>
-          <span className="sub">
-            {policies.length ? policies.map((p) => `${p.name} (${p.action})`).join(", ") : `${(result.policy_results || []).length} checked`}
-          </span>
-        </dd>
-      </div>
-    </dl>
+    </div>
   );
 }

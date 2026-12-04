@@ -1,439 +1,377 @@
-import { ApiError, evaluatePayload, getApiBaseUrl, optimizePromptPayload } from "./utils/apiClient.js";
+// VeriL background service worker: per-tab answers + results, badge, side panel, account, dashboard links.
+import { DASHBOARD_URL } from "./config.js";
+import { ApiError, api, setToken } from "./utils/apiClient.js";
 
-const DEFAULT_DEBOUNCE_MS = 1200;
-const tabState = new Map();
+const SETTINGS_KEY = "veril.settings";
+const DEFAULT_SETTINGS = { autoCheck: true, pill: true, guard: true, helper: true, saveChecks: true };
+const MAX_ENTRIES = 20;
+const tabs = new Map(); // tabId -> { entries: [], index, guard, platform, site }
 
-function getOrCreateTabState(tabId) {
-  if (!tabState.has(tabId)) {
-    tabState.set(tabId, {
-      snapshot: null,
-      result: null,
-      error: null,
-      timer: null,
-      signature: "",
-      updatedAt: 0,
-    });
-  }
-
-  return tabState.get(tabId);
+function tabState(tabId) {
+  if (!tabs.has(tabId)) tabs.set(tabId, { entries: [], index: -1, guard: null, platform: "", site: "" });
+  return tabs.get(tabId);
 }
 
-function cleanSignal(text) {
-  return String(text || "").trim();
+async function getSettings() {
+  const s = await chrome.storage.local.get(SETTINGS_KEY);
+  return { ...DEFAULT_SETTINGS, ...(s?.[SETTINGS_KEY] || {}) };
 }
 
-function extractRiskBand(result) {
-  const level = String(result?.summary?.risk_level || "").toLowerCase();
-  if (level === "low") {
-    return { text: "LOW", color: "#16a34a" };
-  }
-  if (level === "medium") {
-    return { text: "MED", color: "#f59e0b" };
-  }
-  return { text: "HIGH", color: "#dc2626" };
+function errorEnvelope(e) {
+  if (e instanceof ApiError) return { code: e.code, message: e.message, status: e.status };
+  return { code: e?.code || "REQUEST_FAILED", message: e?.message || "Something went wrong.", status: 0 };
 }
 
-function buildErrorEnvelope(error) {
-  if (error instanceof ApiError) {
-    return {
-      code: error.code,
-      message: error.message,
-      status: error.status,
-    };
-  }
+// ---------- today's counts (shown in popup + panel footer) ----------
+const today = () => new Date().toISOString().slice(0, 10);
+async function bumpToday(result) {
+  const key = "veril.today";
+  const s = (await chrome.storage.local.get(key))?.[key] || {};
+  const d = s.date === today() ? s : { date: today(), checked: 0, wrong: 0 };
+  d.checked += 1;
+  if (result?.reliability?.contradicted) d.wrong += 1;
+  await chrome.storage.local.set({ [key]: d });
+}
+async function getToday() {
+  const s = (await chrome.storage.local.get("veril.today"))?.["veril.today"];
+  return s?.date === today() ? s : { date: today(), checked: 0, wrong: 0 };
+}
 
+// ---------- badge ----------
+const BADGE = { high: "#DC4C40", medium: "#C98A12", low: "#2F9E63" };
+async function updateBadge(tabId, entry) {
+  try {
+    if (!entry || entry.status === "checking") return chrome.action.setBadgeText({ tabId, text: entry ? "…" : "" });
+    if (entry.status === "error") {
+      await chrome.action.setBadgeText({ tabId, text: "!" });
+      return chrome.action.setBadgeBackgroundColor({ tabId, color: "#DC4C40" });
+    }
+    const score = Math.round(entry.result?.summary?.confidence ?? 0);
+    await chrome.action.setBadgeText({ tabId, text: String(score) });
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: BADGE[entry.result?.summary?.risk_level] || "#5B9BF0" });
+  } catch {
+    /* tab closed */
+  }
+}
+
+// ---------- notify ----------
+function broadcast(tabId) {
+  chrome.runtime.sendMessage({ type: "VERIL_TAB_UPDATED", tabId }).catch(() => {});
+}
+function pillPayload(entry) {
+  if (!entry) return null;
+  const r = entry.result;
   return {
-    code: error?.code || "REQUEST_FAILED",
-    message: error?.message || "Request failed",
-    status: error?.status || 0,
+    signature: entry.signature,
+    status: entry.status,
+    score: r ? Math.round(r.summary.confidence) : null,
+    risk: r?.summary?.risk_level || null,
+    contradicted: r?.reliability?.contradicted || 0,
+    unclear: r?.reliability?.unclear || 0,
+    claims: r?.reliability?.claims_checked || 0,
   };
 }
-
-async function notifyTab(tabId, message) {
+async function notifyTab(tabId, entry) {
   try {
-    await chrome.tabs.sendMessage(tabId, message);
+    await chrome.tabs.sendMessage(tabId, { type: "VERIL_RESULT", payload: pillPayload(entry) });
   } catch {
-    // The tab might not have an injected content script yet.
+    /* no content script */
   }
 }
 
-async function updateBadge(tabId, result, error) {
-  if (!chrome.action?.setBadgeText) {
-    return;
+// ---------- checking ----------
+function upsertEntry(tabId, snapshot) {
+  const st = tabState(tabId);
+  st.platform = snapshot.platform || st.platform;
+  let i = st.entries.findIndex((e) => e.signature === snapshot.signature);
+  if (i < 0) {
+    st.entries.push({ signature: snapshot.signature, snapshot, status: "idle", result: null, error: null, checkedAt: 0 });
+    if (st.entries.length > MAX_ENTRIES) st.entries.shift();
+    i = st.entries.length - 1;
   }
-
-  if (error) {
-    await chrome.action.setBadgeText({ tabId, text: "!" });
-    await chrome.action.setBadgeBackgroundColor({ tabId, color: "#dc2626" });
-    return;
-  }
-
-  if (!result?.summary?.risk_level) {
-    await chrome.action.setBadgeText({ tabId, text: "" });
-    return;
-  }
-
-  const band = extractRiskBand(result);
-  await chrome.action.setBadgeText({ tabId, text: band.text });
-  await chrome.action.setBadgeBackgroundColor({ tabId, color: band.color });
+  st.index = i;
+  return st.entries[i];
 }
 
-async function analyzeSnapshot(tabId, snapshot) {
-  const state = getOrCreateTabState(tabId);
-  const prompt = cleanSignal(snapshot?.prompt);
-  const response = cleanSignal(snapshot?.response);
-
-  state.snapshot = { ...snapshot, prompt, response };
-  state.updatedAt = Date.now();
-
-  if (!prompt || !response) {
-    state.result = null;
-    state.error = null;
-    await updateBadge(tabId, null, null);
-    await notifyTab(tabId, {
-      type: "SAFENET_TAB_STATUS",
-      payload: {
-        kind: "waiting",
-        snapshot: state.snapshot,
-        message: prompt
-          ? "Waiting for the assistant response to finish streaming."
-          : "Waiting for a complete prompt and response pair.",
-      },
-    });
-    return { snapshot: state.snapshot, result: null, error: null };
-  }
-
+async function runCheck(tabId, entry) {
+  const settings = await getSettings();
+  entry.status = "checking";
+  entry.error = null;
+  await updateBadge(tabId, entry);
+  notifyTab(tabId, entry);
+  broadcast(tabId);
   try {
-    const apiBaseUrl = await getApiBaseUrl();
-    const result = await evaluatePayload(
-      {
-        prompt,
-        response,
-      },
-      {
-        baseUrl: apiBaseUrl,
-        timeoutMs: 40000,
-        retries: 1,
-      },
-    );
-
-    state.result = result;
-    state.error = null;
-    state.signature = snapshot.signature || `${prompt}\n${response}`;
-
-    await updateBadge(tabId, result, null);
-    await notifyTab(tabId, {
-      type: "SAFENET_TAB_ANALYSIS_RESULT",
-      payload: {
-        snapshot: state.snapshot,
-        result,
-        error: null,
-      },
-    });
-
-    return { snapshot: state.snapshot, result, error: null };
-  } catch (error) {
-    const normalizedError = buildErrorEnvelope(error);
-    state.result = null;
-    state.error = normalizedError;
-
-    await updateBadge(tabId, null, normalizedError);
-    await notifyTab(tabId, {
-      type: "SAFENET_TAB_ANALYSIS_RESULT",
-      payload: {
-        snapshot: state.snapshot,
-        result: null,
-        error: normalizedError,
-      },
-    });
-
-    return { snapshot: state.snapshot, result: null, error: normalizedError };
+    const { prompt, response, platform } = entry.snapshot;
+    entry.result = await api.evaluate({ prompt, response, platform: platform && platform !== "generic" ? platform : undefined, store: settings.saveChecks });
+    entry.status = "done";
+    entry.checkedAt = Date.now();
+    await bumpToday(entry.result);
+  } catch (e) {
+    entry.status = "error";
+    entry.error = errorEnvelope(e);
   }
+  await updateBadge(tabId, entry);
+  notifyTab(tabId, entry);
+  broadcast(tabId);
+  return entry;
 }
 
-function scheduleAnalysis(tabId, snapshot) {
-  const state = getOrCreateTabState(tabId);
-  const signature = cleanSignal(snapshot?.signature || `${snapshot?.prompt || ""}\n${snapshot?.response || ""}`);
-
-  if (!signature || signature === state.signature) {
-    return;
-  }
-
-  state.signature = signature;
-  state.snapshot = {
-    ...snapshot,
-    prompt: cleanSignal(snapshot?.prompt),
-    response: cleanSignal(snapshot?.response),
-  };
-
-  if (state.timer) {
-    clearTimeout(state.timer);
-  }
-
-  state.timer = setTimeout(() => {
-    state.timer = null;
-    analyzeSnapshot(tabId, state.snapshot).catch(() => {
-      // Analysis failures are handled inside analyzeSnapshot.
-    });
-  }, DEFAULT_DEBOUNCE_MS);
-}
-
-async function getActiveTabId() {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  return tabs?.[0]?.id ?? null;
-}
-
-async function requestSnapshotFromTab(tabId) {
+async function snapshotFromTab(tabId) {
   try {
-    return await chrome.tabs.sendMessage(tabId, { type: "SAFENET_GET_CURRENT_SNAPSHOT" });
+    const snap = await chrome.tabs.sendMessage(tabId, { type: "VERIL_GET_SNAPSHOT" });
+    if (snap?.prompt || snap?.response) return snap;
   } catch {
-    return null;
+    /* fall through */
   }
-}
-
-async function extractSnapshotViaScripting(tabId) {
+  // Pages without the content script (opened before install): read the page directly.
   try {
     const [{ result }] = await chrome.scripting.executeScript({
       target: { tabId },
       func: () => {
-        const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
-        const pickLastText = (selectors) => {
-          for (const selector of selectors) {
-            const nodes = [...document.querySelectorAll(selector)].filter((node) => node instanceof HTMLElement);
-            for (let i = nodes.length - 1; i >= 0; i -= 1) {
-              const text = clean(nodes[i].innerText || nodes[i].textContent || "");
-              if (text) {
-                return text;
-              }
+        const clean = (t) => String(t || "").replace(/\s+/g, " ").trim();
+        const last = (sels) => {
+          for (const s of sels) {
+            const nodes = [...document.querySelectorAll(s)];
+            for (let i = nodes.length - 1; i >= 0; i--) {
+              const t = clean(nodes[i].innerText);
+              if (t) return t;
             }
           }
           return "";
         };
-
-        const userSelectors = [
-          "div[data-message-author-role='user']",
-          "main [data-message-author-role='user']",
-          "div[data-testid='user-message']",
-          "[data-testid='user-message']",
-          ".user-message",
-        ];
-
-        const assistantSelectors = [
-          "div[data-message-author-role='assistant']",
-          "main [data-message-author-role='assistant']",
-          "div[data-testid='assistant-message']",
-          "[data-testid='assistant-message']",
-          ".assistant-message",
-          "article[data-testid*='conversation-turn'] .markdown",
-          "article[data-testid*='conversation-turn'] .prose",
-        ];
-
-        const prompt = pickLastText(userSelectors);
-        const response = pickLastText(assistantSelectors);
-
-        if (!prompt && !response) {
-          const fallback = clean((document.body?.innerText || "").slice(-2000));
-          return {
-            prompt: "",
-            response: fallback,
-            signature: `${fallback}`,
-            source: fallback ? "background-fallback-body-tail" : null,
-            detectedAt: Date.now(),
-            empty: !fallback,
-          };
-        }
-
-        return {
-          prompt,
-          response,
-          signature: `${prompt}${response}`,
-          source: "background-selector-fallback",
-          detectedAt: Date.now(),
-          empty: !prompt && !response,
-        };
+        const prompt = last(["[data-message-author-role='user']", "[data-testid='user-message']", ".user-message"]);
+        const response = last(["[data-message-author-role='assistant']", "[data-testid='assistant-message']", ".assistant-message", ".markdown", ".prose"]);
+        return { prompt, response, signature: prompt + response, platform: "generic" };
       },
     });
-
-    return result || null;
+    return result?.prompt || result?.response ? result : null;
   } catch {
     return null;
   }
 }
 
-async function getTabStatePayload(tabId) {
-  const state = tabId ? getOrCreateTabState(tabId) : null;
+async function activeTabId() {
+  const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  return t?.id ?? null;
+}
+
+async function stateFor(tabId) {
+  const st = tabId != null ? tabState(tabId) : null;
+  let site = "";
+  try {
+    const t = tabId != null ? await chrome.tabs.get(tabId) : null;
+    site = t?.url ? new URL(t.url).hostname.replace(/^www\./, "") : "";
+  } catch {
+    /* ignore */
+  }
+  const entry = st && st.index >= 0 ? st.entries[st.index] : null;
   return {
     tabId,
-    snapshot: state?.snapshot || null,
-    result: state?.result || null,
-    error: state?.error || null,
+    site,
+    platform: st?.platform || "",
+    index: st?.index ?? -1,
+    count: st?.entries.length || 0,
+    entry,
+    guard: st?.guard || null,
+    settings: await getSettings(),
+    today: await getToday(),
+    user: (await chrome.storage.local.get("veril.user"))?.["veril.user"] || null,
   };
 }
 
-chrome.runtime.onInstalled.addListener(async () => {
-  const baseUrl = await getApiBaseUrl();
-  console.log("SafeNet AI Inspector installed. API base URL:", baseUrl);
+async function refreshUser() {
+  try {
+    const me = await api.me();
+    await chrome.storage.local.set({ "veril.user": me });
+    return me;
+  } catch {
+    return null;
+  }
+}
+
+let policyCache = { at: 0, items: [] };
+async function serverPolicies(force = false) {
+  if (!force && Date.now() - policyCache.at < 5 * 60 * 1000) return policyCache.items;
+  try {
+    policyCache = { at: Date.now(), items: (await api.policies()).filter((p) => p.enabled) };
+  } catch {
+    /* keep old cache */
+  }
+  return policyCache.items;
+}
+
+// ---------- messages ----------
+const handlers = {
+  async VERIL_SNAPSHOT(msg, sender) {
+    const tabId = sender.tab?.id;
+    if (tabId == null || !msg.snapshot?.signature) return { ok: false };
+    const st = tabState(tabId);
+    const exists = st.entries.find((e) => e.signature === msg.snapshot.signature);
+    const entry = upsertEntry(tabId, msg.snapshot);
+    const settings = await getSettings();
+    if (!exists && settings.autoCheck && msg.snapshot.prompt && msg.snapshot.response) runCheck(tabId, entry);
+    else {
+      notifyTab(tabId, entry);
+      broadcast(tabId);
+    }
+    return { ok: true };
+  },
+
+  async VERIL_CHECK(msg) {
+    const tabId = msg.tabId ?? (await activeTabId());
+    if (tabId == null) return { ok: false, error: { message: "No tab" } };
+    const st = tabState(tabId);
+    let entry = msg.index != null ? st.entries[msg.index] : null;
+    if (!entry) {
+      const snap = await snapshotFromTab(tabId);
+      if (!snap) return { ok: false, error: { code: "NO_CHAT", message: "No AI answer found on this page." } };
+      entry = upsertEntry(tabId, snap);
+    } else st.index = msg.index;
+    if (!entry.snapshot.prompt || !entry.snapshot.response) return { ok: false, error: { code: "NO_CHAT", message: "No complete question and answer found yet." } };
+    runCheck(tabId, entry);
+    return { ok: true };
+  },
+
+  async VERIL_SELECT(msg) {
+    const st = tabState(msg.tabId);
+    if (msg.index >= 0 && msg.index < st.entries.length) {
+      st.index = msg.index;
+      const entry = st.entries[msg.index];
+      if (entry.status === "idle") runCheck(msg.tabId, entry);
+      broadcast(msg.tabId);
+    }
+    return { ok: true };
+  },
+
+  async VERIL_GET_STATE(msg) {
+    const tabId = msg.tabId ?? (await activeTabId());
+    return { ok: true, state: await stateFor(tabId) };
+  },
+
+  async VERIL_OPEN_PANEL(msg, sender) {
+    const tabId = sender.tab?.id ?? msg.tabId;
+    if (msg.view) await chrome.storage.session.set({ "veril.panelView": { view: msg.view, at: Date.now() } }).catch(() => {});
+    try {
+      await chrome.sidePanel.open({ tabId });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+
+  async VERIL_GUARD_STATE(msg, sender) {
+    const tabId = sender.tab?.id;
+    if (tabId == null) return { ok: false };
+    tabState(tabId).guard = msg.guard && msg.guard.items?.length ? msg.guard : null;
+    broadcast(tabId);
+    return { ok: true };
+  },
+
+  async VERIL_MASK_ALL(msg) {
+    try {
+      await chrome.tabs.sendMessage(msg.tabId, { type: "VERIL_MASK_ALL" });
+    } catch {
+      /* ignore */
+    }
+    return { ok: true };
+  },
+
+  async VERIL_GUARD_POLICIES() {
+    return { ok: true, policies: await serverPolicies() };
+  },
+
+  async VERIL_OPTIMIZE_PROMPT(msg) {
+    try {
+      const res = await api.optimize(msg.prompt, msg.timeoutMs || 12000);
+      return { ok: true, optimizedPrompt: res.optimized_prompt };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+
+  async VERIL_DASHBOARD(msg) {
+    let url = `${DASHBOARD_URL}/`;
+    try {
+      const { code } = await api.linkCode();
+      const hash = new URLSearchParams({ code, ...(msg.traceId ? { trace: msg.traceId } : {}) });
+      url = `${DASHBOARD_URL}/link#${hash}`;
+    } catch {
+      /* open the dashboard without signing it in */
+    }
+    await chrome.tabs.create({ url });
+    return { ok: true };
+  },
+
+  async VERIL_RECENT(msg) {
+    try {
+      return { ok: true, data: await api.traces({ limit: 20, flagged: msg.flagged || undefined, q: msg.q || undefined }) };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+
+  async VERIL_POLICIES() {
+    return { ok: true, policies: await serverPolicies(true) };
+  },
+
+  async VERIL_SIGN_IN(msg) {
+    try {
+      const res = msg.mode === "register" ? await api.register(msg.email, msg.password) : await api.login(msg.email, msg.password);
+      await setToken(res.token);
+      await refreshUser();
+      policyCache.at = 0;
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+
+  async VERIL_SIGN_OUT() {
+    await api.logout().catch(() => {});
+    await setToken("");
+    await refreshUser();
+    policyCache.at = 0;
+    return { ok: true };
+  },
+
+  async VERIL_REFRESH_USER() {
+    return { ok: true, user: await refreshUser() };
+  },
+
+  async VERIL_HEALTH() {
+    try {
+      return { ok: true, health: await api.health() };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+};
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const handler = handlers[msg?.type];
+  if (!handler) return false;
+  handler(msg, sender)
+    .then(sendResponse)
+    .catch((e) => sendResponse({ ok: false, error: errorEnvelope(e) }));
+  return true;
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  const type = message?.type;
-
-  if (type === "SAFENET_SNAPSHOT_UPDATED") {
-    const tabId = sender?.tab?.id;
-    if (!tabId) {
-      sendResponse({ ok: false, error: { code: "NO_TAB", message: "Missing sender tab" } });
-      return false;
-    }
-
-    scheduleAnalysis(tabId, message.snapshot || message.payload || {});
-    sendResponse({ ok: true });
-    return false;
+chrome.tabs.onRemoved.addListener((tabId) => tabs.delete(tabId));
+chrome.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.url) {
+    // new conversation or page: start fresh
+    const st = tabState(tabId);
+    st.entries = [];
+    st.index = -1;
+    st.guard = null;
+    updateBadge(tabId, null);
+    broadcast(tabId);
   }
+});
 
-  if (type === "SAFENET_GET_ACTIVE_TAB_STATE") {
-    (async () => {
-      const tabId = await getActiveTabId();
-      if (!tabId) {
-        return { ok: false, error: { code: "NO_ACTIVE_TAB", message: "No active tab found" } };
-      }
-
-      const state = getOrCreateTabState(tabId);
-      let snapshot = state.snapshot;
-      let result = state.result;
-      let error = state.error;
-
-      if (!snapshot) {
-        snapshot = await requestSnapshotFromTab(tabId);
-      }
-
-      if (!snapshot) {
-        snapshot = await extractSnapshotViaScripting(tabId);
-      }
-
-      return {
-        ok: true,
-        tabId,
-        snapshot,
-        result,
-        error,
-      };
-    })()
-      .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: buildErrorEnvelope(error) }));
-
-    return true;
-  }
-
-  if (type === "SAFENET_ANALYZE_ACTIVE_TAB") {
-    (async () => {
-      const tabId = await getActiveTabId();
-      if (!tabId) {
-        return { ok: false, error: { code: "NO_ACTIVE_TAB", message: "No active tab found" } };
-      }
-
-      const snapshot = await requestSnapshotFromTab(tabId);
-      const effectiveSnapshot = snapshot || (await extractSnapshotViaScripting(tabId));
-      if (!effectiveSnapshot) {
-        return {
-          ok: true,
-          tabId,
-          snapshot: null,
-          result: null,
-          error: { code: "NO_CHAT_DETECTED", message: "No supported chat content was found on this page." },
-        };
-      }
-
-      return {
-        ok: true,
-        tabId,
-        ...(await analyzeSnapshot(tabId, effectiveSnapshot)),
-      };
-    })()
-      .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: buildErrorEnvelope(error) }));
-
-    return true;
-  }
-
-  if (type === "SAFENET_GET_CURRENT_SNAPSHOT") {
-    const tabId = sender?.tab?.id;
-    if (!tabId) {
-      sendResponse({ ok: false, error: { code: "NO_TAB", message: "Missing sender tab" } });
-      return false;
-    }
-
-    const state = getOrCreateTabState(tabId);
-    sendResponse({
-      ok: true,
-      tabId,
-      snapshot: state.snapshot,
-      result: state.result,
-      error: state.error,
-    });
-    return false;
-  }
-
-  if (type === "SAFENET_REQUEST_ANALYSIS") {
-    (async () => {
-      const tabId = message.tabId || (await getActiveTabId());
-      if (!tabId) {
-        return { ok: false, error: { code: "NO_ACTIVE_TAB", message: "No active tab found" } };
-      }
-
-      const snapshot = message.snapshot || (await requestSnapshotFromTab(tabId));
-      const effectiveSnapshot = snapshot || (await extractSnapshotViaScripting(tabId));
-      if (!effectiveSnapshot) {
-        return {
-          ok: true,
-          tabId,
-          snapshot: null,
-          result: null,
-          error: { code: "NO_CHAT_DETECTED", message: "No supported chat content was found on this page." },
-        };
-      }
-
-      return {
-        ok: true,
-        tabId,
-        ...(await analyzeSnapshot(tabId, effectiveSnapshot)),
-      };
-    })()
-      .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: buildErrorEnvelope(error) }));
-
-    return true;
-  }
-
-  if (type === "SAFENET_OPTIMIZE_PROMPT") {
-    (async () => {
-      const prompt = cleanSignal(message?.prompt);
-      if (!prompt) {
-        return {
-          ok: false,
-          error: { code: "INVALID_PROMPT", message: "Prompt is required for optimization." },
-        };
-      }
-
-      const apiBaseUrl = await getApiBaseUrl();
-      const payload = await optimizePromptPayload(
-        { prompt },
-        {
-          baseUrl: apiBaseUrl,
-          timeoutMs: Number(message?.timeoutMs || 30000),
-          retries: 0,
-        },
-      );
-
-      return {
-        ok: true,
-        optimizedPrompt: cleanSignal(payload?.optimized_prompt || payload?.optimizedPrompt || ""),
-      };
-    })()
-      .then(sendResponse)
-      .catch((error) => sendResponse({ ok: false, error: buildErrorEnvelope(error) }));
-
-    return true;
-  }
-
-  return false;
+chrome.runtime.onInstalled.addListener(async () => {
+  const s = await chrome.storage.local.get(SETTINGS_KEY);
+  if (!s?.[SETTINGS_KEY]) await chrome.storage.local.set({ [SETTINGS_KEY]: DEFAULT_SETTINGS });
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  refreshUser();
 });

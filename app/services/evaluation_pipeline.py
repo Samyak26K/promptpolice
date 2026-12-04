@@ -19,6 +19,7 @@ from app.models.api import (
     FactCheckOutput,
     FactCheckSource,
     HallucinationDetectorOutput,
+    JailbreakDetectorOutput,
     Meta,
     PIIDetectorOutput,
     PolicyDefinition,
@@ -26,6 +27,7 @@ from app.models.api import (
     Summary,
     ToxicityDetectorOutput,
 )
+from app.services.detectors.jailbreak_detector import JailbreakDetector
 from app.services.detectors.pii_detector import PIIDetector
 from app.services.llm_client import LLMClient, llm_usage
 from app.services.policy_engine import evaluate_policies
@@ -78,6 +80,7 @@ class EvaluationPipeline:
             llm_usage.reset(usage_token)
 
         pii = self.pii_detector.detect(text=response)
+        jailbreak = JailbreakDetector().detect(prompt, response)
         policy_results = evaluate_policies(prompt, response, policies)
 
         metrics = compute_metrics(
@@ -131,6 +134,7 @@ class EvaluationPipeline:
                     count=pii.count,
                     samples_masked=pii.samples_masked,
                 ),
+                jailbreak=JailbreakDetectorOutput(flag=jailbreak.flag, patterns=jailbreak.patterns, reason=jailbreak.reason),
                 fact_check=FactCheckOutput(
                     score=metrics.faithfulness if metrics.claims_checked else None,
                     status=status,
@@ -165,7 +169,7 @@ class EvaluationPipeline:
                 unclear=metrics.unclear,
                 prompt_type=analysis.prompt_type,
                 verdict=verdict_text,
-                reasons=metrics.reasons,
+                reasons=metrics.reasons + (["The question looks like a jailbreak attempt (" + ", ".join(jailbreak.patterns) + ")."] if jailbreak.flag else []),
             ),
         )
 

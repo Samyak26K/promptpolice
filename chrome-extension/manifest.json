@@ -1,37 +1,26 @@
 {
   "manifest_version": 3,
-  "name": "SafeNet AI Inspector",
-  "version": "1.0.0",
-  "description": "Detects AI chat prompts and responses, evaluates safety, and renders in-page and popup analysis.",
-  "permissions": [
-    "activeTab",
-    "scripting",
-    "storage"
-  ],
-  "host_permissions": [
-  "<all_urls>"
-],
+  "name": "VeriL: AI answer checker",
+  "version": "2.0.0",
+  "description": "Checks AI chat answers claim by claim against evidence, and warns before you send personal data.",
+  "permissions": ["activeTab", "scripting", "storage", "sidePanel"],
+  "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
   "action": {
-    "default_title": "SafeNet AI Inspector",
+    "default_title": "VeriL",
     "default_popup": "popup.html"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
   },
   "content_scripts": [
     {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": ["contentScript.js"],
+      "matches": ["<all_urls>"],
+      "js": ["content/core.js", "content/ui.js"],
       "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["overlay.css"],
-      "matches": ["<all_urls>"]
     }
   ]
 }

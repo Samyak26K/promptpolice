@@ -1,13 +1,17 @@
 import { useEffect, useState } from "react";
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
-import { BarChart3, History as HistoryIcon, Moon, ScanText, Settings as SettingsIcon, ShieldCheck, Sun } from "lucide-react";
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BarChart3, History as HistoryIcon, ScanText, Settings as SettingsIcon, ShieldCheck, User } from "lucide-react";
 import { api } from "./api/client";
-import Analyze from "./pages/Analyze";
+import { useAuth } from "./lib/auth";
+import { Toasts } from "./lib/toast";
+import Check from "./pages/Check";
 import History from "./pages/History";
 import TraceDetail from "./pages/TraceDetail";
 import Insights from "./pages/Insights";
 import Policies from "./pages/Policies";
 import Settings from "./pages/Settings";
+import SignIn from "./pages/SignIn";
+import LinkDevice from "./pages/LinkDevice";
 
 const NAV = [
   { to: "/", label: "Check an answer", icon: ScanText, end: true },
@@ -17,29 +21,20 @@ const NAV = [
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 
-function useTheme() {
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "");
-  const effective =
-    theme || (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const toggle = () => {
-    const next = effective === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    try {
-      localStorage.setItem("veril.theme", next);
-    } catch {
-      /* ignore */
-    }
-    setTheme(next);
-  };
-  return { effective, toggle };
+export function Logo({ size = 24 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 26 26" aria-hidden="true">
+      <rect width="26" height="26" rx="6" fill="var(--ink)" />
+      <path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="var(--bg)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 function useHealth() {
   const [health, setHealth] = useState(null);
   useEffect(() => {
     let alive = true;
-    const load = () =>
-      api.health().then((h) => alive && setHealth(h)).catch(() => alive && setHealth({ backend: "down" }));
+    const load = () => api.health().then((h) => alive && setHealth(h)).catch(() => alive && setHealth({ backend: "down" }));
     load();
     const id = setInterval(load, 60000);
     return () => {
@@ -50,51 +45,98 @@ function useHealth() {
   return health;
 }
 
-export default function App() {
-  const { effective, toggle } = useTheme();
-  const health = useHealth();
-  const up = health && health.backend === "running";
-  const llmOk = up && health.llm === "working";
+function useRecent(user) {
+  const [items, setItems] = useState([]);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    const load = () => api.traces({ limit: 5 }).then((d) => alive && setItems(d.items)).catch(() => {});
+    load();
+    window.addEventListener("veril:traces-changed", load);
+    return () => {
+      alive = false;
+      window.removeEventListener("veril:traces-changed", load);
+    };
+  }, [user, pathname]);
+  return items;
+}
+
+function Sidebar({ health }) {
+  const { user } = useAuth();
+  const recent = useRecent(user);
+  const up = health?.backend === "running";
+  const ok = up && health.llm === "working";
+  const registered = user?.kind === "registered";
 
   return (
-    <div className="shell">
-      <nav className="nav" aria-label="Main">
-        <NavLink to="/" className="wordmark" aria-label="VeriL home">
-          <b>Veri<i>L</i></b>
-          <span>answer checker</span>
-        </NavLink>
-        <ul>
-          {NAV.map(({ to, label, icon: Icon, end }) => (
-            <li key={to}>
-              <NavLink to={to} end={end}>
-                <Icon aria-hidden="true" />
-                {label}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-        <div className="nav-foot">
-          <span title={health?.llm_detail || ""}>
-            <span className={`status-dot ${health ? (llmOk ? "ok" : "bad") : ""}`} />
-            {!health ? "Connecting…" : !up ? "API offline" : llmOk ? `${health.llm_model}` : "Model unavailable"}
+    <aside className="side" aria-label="Main">
+      <Link to="/" className="brand">
+        <Logo /> VeriL
+      </Link>
+      <ul className="nav">
+        {NAV.map(({ to, label, icon: Icon, end }) => (
+          <li key={to}>
+            <NavLink to={to} end={end}>
+              <Icon aria-hidden="true" />
+              {label}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+
+      {recent.length > 0 && (
+        <>
+          <p className="side-label">Recent checks</p>
+          <ul className="recent">
+            {recent.map((t) => (
+              <li key={t.id}>
+                <Link to={`/history/${t.id}`} title={t.prompt}>
+                  <span className={`dot ${t.risk_level}`} aria-label={`${t.risk_level} risk`} />
+                  <span>{t.prompt}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <div className="side-foot">
+        <span className="status" title={health?.llm_detail || ""}>
+          <span className={`dot ${health ? (ok ? "ok" : "bad") : ""}`} />
+          {!health ? "Connecting…" : !up ? "Service offline" : ok ? "Checking is working" : "Checking is limited right now"}
+        </span>
+        <Link to={registered ? "/settings" : "/signin"} className="account">
+          <span className="avatar">{registered ? user.email[0].toUpperCase() : <User size={15} aria-hidden="true" />}</span>
+          <span>
+            <b>{registered ? user.email : "Guest"}</b>
+            {!registered && <small>Sign in to sync</small>}
           </span>
-          <button className="btn ghost sm" onClick={toggle} type="button">
-            {effective === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
-            {effective === "dark" ? "Light theme" : "Dark theme"}
-          </button>
-        </div>
-      </nav>
+        </Link>
+      </div>
+    </aside>
+  );
+}
+
+export default function App() {
+  const health = useHealth();
+  return (
+    <div className="shell">
+      <Sidebar health={health} />
       <main className="main">
         <Routes>
-          <Route path="/" element={<Analyze />} />
+          <Route path="/" element={<Check />} />
           <Route path="/history" element={<History />} />
           <Route path="/history/:id" element={<TraceDetail />} />
           <Route path="/insights" element={<Insights />} />
           <Route path="/policies" element={<Policies />} />
           <Route path="/settings" element={<Settings health={health} />} />
+          <Route path="/signin" element={<SignIn />} />
+          <Route path="/link" element={<LinkDevice />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
+      <Toasts />
     </div>
   );
 }

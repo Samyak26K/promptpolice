@@ -90,3 +90,47 @@ Plain-language labels in all three: "Wrong claims" (hallucination rate), "Correc
 - Information order for a result: **Verdict sentence → claim list (with inline verdict + evidence) → supporting signals (toxicity, PII, policy) → trace metadata**.
 - Extension: move from injected overlay to a **compact pill + Chrome side panel**; popup becomes status + settings.
 - Status: proposal only, nothing implemented yet.
+
+## 2026-12-01 — Extension redesign: feature parity with the old extension
+
+Reviewed every feature of the old `chrome-extension/` (contentScript 3,000 lines, popup, background) and gave each one a home in the new design. Canvas page "Extension", second row.
+
+| Old feature | New design |
+|---|---|
+| Reads ChatGPT / Claude / Gemini / Perplexity / generic chats; waits for streaming to settle; auto-check | Same scraping; side panel **Checking** state; "Auto-check on" in the pager bar |
+| Floating Analyze button, popup Analyze | **Check again** (panel footer), **Check now** (popup), **Check this page anyway** (empty state) |
+| Draggable overlay over the page | Chrome **side panel** + **score pill** under each answer |
+| Risk / confidence / relevance / fact-check + source badges | Gauge + verdict, claims with quotes and source, **Other checks** list, sources line |
+| Hallucination / toxicity / PII / jailbreak flags | **Other checks**: answers the question %, harmful language, personal data, jailbreak attempt, your policies |
+| Prev / Next through earlier answers on the page | **Answer 5 of 5** pager |
+| Extracted prompt / response with char counts | **What VeriL read** (expandable) |
+| Local audit log (50 items) | **Recent checks** (server-side, per user), link to dashboard |
+| Open dashboard with payload in URL | **View in dashboard** (one-time link code) |
+| Realtime policy mode, "Add Mask", Enter/Send blocked | **Typing guard**: red strip on the message box, matches highlighted, **Mask all**, panel details with block / warn / flag per item, masked preview |
+| Default rules (email, +91 phone, cards, Aadhaar, PAN, password/API key/token/secret; medical = warn) | Built-in guard rules in panel **Settings**; dashboard policies sync in |
+| Prompt optimizer (LLM rewrite, local fallback, copy to input) | **Prompt helper** chip + card: Use this / Copy / Suggest another |
+| Toolbar badge by risk, "!" on error | Kept: score on the badge in its risk colour |
+| Errors, timeout, backend offline | **Problems** state: unreachable + retry, daily limit, limited-help (degraded) |
+
+Panel states (`X-Panel` prop `state`): checking, result, read, guard, history, settings, empty, error, signin. Popup gains latest-answer row with **Check now** and a Prompt helper toggle. Guard runs entirely in the browser; nothing is sent while typing.
+
+
+## 2026-12-01 — Dashboard redesign: feature parity with the old hackathon dashboard
+
+Reviewed the old `App.jsx` (commit a249efb, ~1,000 lines). Where the Notebook design already does a feature better it stays; what was missing is now designed.
+
+| Old feature | Notebook design | Status |
+|---|---|---|
+| Prompt + response input, Analyze, Load sample | Check page: Check answer, Use an example | improved |
+| Risk level + colour legend | Gauge, risk badge; bands explained in **Why this score** | improved |
+| Confidence score | Reliability score | improved |
+| Fact score / status, claims with verdict + explanation | Claims (evidence quote, source, % sure) + Scores | improved |
+| Relevance score % + "low alignment" note | **Safety and policies → Answers the question** | added |
+| Hallucination / toxicity / PII flags | Claims + Safety and policies rows | added |
+| Jailbreak detection (pattern heuristic) | **Safety and policies → Jailbreak attempt** | added (backend must add the check) |
+| "Why this was flagged" explainability | **Why this score** (reliability.reasons) | added |
+| Policy compliance per policy | **Your policies** table: matched, action, reason | added |
+| Related references with links | **Sources used** (title, URL, which claim) | added |
+| Audit log (local) + Clear logs | History (server, per user) + **search** + **Clear history** | added |
+| Custom policies: name, category, regex/text rules, block/warn/flag, delete | Policies page (+ on/off) | improved |
+| Extension handoff via URL payload | View in dashboard with one-time link code | improved |

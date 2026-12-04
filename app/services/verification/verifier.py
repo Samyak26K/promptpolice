@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from app.core.errors import AppError
 from app.services.llm_client import LLM_ERROR_CODES, LLMClient
@@ -26,6 +27,11 @@ Rules:
 - "supported": the evidence (or, if silent, well-established knowledge) confirms the claim.
 - "contradicted": the evidence or well-established knowledge conflicts with any key part of the claim (wrong number, date, name, place, count...).
 - "unverifiable": cannot be confirmed or refuted (too recent, too specific, opinion-like, or evidence unrelated).
+- Measured or estimated quantities (length, height, area, distance, population, speed, age of ancient things) often have
+  several accepted values. If the claim's figure is within about 10% of the evidence, or the evidence itself says the
+  figure is disputed / estimated / varies by source, use "unverifiable" with confidence at most 0.6 - not "contradicted".
+  Only call such a figure "contradicted" when it is clearly far off (e.g. 2 moons vs 1, 300 km vs 6,650 km).
+- Exact facts (dates, years, names, counts, places) are still "contradicted" when they differ at all.
 - Evidence about a different subject that merely shares a name is irrelevant - ignore it.
 - A fact-check review only counts if it reviews the same claim.
 - Use basis "model_knowledge" when the decision did not come from the evidence; keep its confidence at most 0.8.
@@ -99,14 +105,21 @@ class ClaimVerifier:
                 confidence = min(confidence, 0.8)
             else:
                 basis = "none"
+            explanation = " ".join(str(item.get("explanation", "")).split())[:400] or "No explanation given."
+            quote = " ".join(str(item.get("quote", "")).split())[:300]
+            # Safety net: a "wrong" measurement that is within 10% of the evidence is a disputed figure, not an error.
+            if verdict == "contradicted" and _close_figure(claim.text, f"{quote} {explanation}"):
+                verdict = "unclear"
+                confidence = min(confidence, 0.6)
+                explanation = f"Sources give different figures for this. {explanation}"[:400]
             verdicts.append(
                 ClaimVerdict(
                     claim=claim.text,
                     verdict=verdict,
                     confidence=round(confidence, 2),
                     basis=basis,
-                    explanation=" ".join(str(item.get("explanation", "")).split())[:400] or "No explanation given.",
-                    quote=" ".join(str(item.get("quote", "")).split())[:300],
+                    explanation=explanation,
+                    quote=quote,
                     evidence=claim.evidence,
                     cited=cited,
                 )
@@ -126,3 +139,29 @@ def _unit(value, default: float) -> float:
         return max(0.0, min(1.0, float(value)))
     except (TypeError, ValueError):
         return default
+
+
+_NUM = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\w])")
+
+
+def _figures(text: str) -> list[float]:
+    """Numbers that look like measurements: years (1000-2100 without decimals) and tiny counts are left out."""
+    out = []
+    for m in _NUM.finditer(text or ""):
+        raw = m.group(1)
+        value = float(raw.replace(",", ""))
+        if "." not in raw and "," not in raw and 1000 <= value <= 2100:
+            continue  # a year: exact facts stay exact
+        if value < 20:
+            continue  # small counts (moons, wins, children...) stay exact
+        out.append(value)
+    return out
+
+
+def _close_figure(claim: str, evidence_text: str, tolerance: float = 0.10) -> bool:
+    """True when some figure in the claim is within `tolerance` (but not equal) of a figure in the evidence."""
+    for a in _figures(claim):
+        for b in _figures(evidence_text):
+            if a != b and abs(a - b) / max(a, b) <= tolerance:
+                return True
+    return False

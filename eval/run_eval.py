@@ -28,11 +28,25 @@ ROOT = Path(__file__).resolve().parent
 RISKS = ["low", "medium", "high"]
 
 
+_TOKEN: dict[str, str] = {}
+
+
+def token(base: str) -> str:
+    """The API needs a sign-in token; the eval runs as its own guest user (checks are not saved)."""
+    if base not in _TOKEN:
+        req = urllib.request.Request(
+            f"{base}/api/v1/auth/guest", data=b'{"label": "eval"}', headers={"content-type": "application/json"}
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            _TOKEN[base] = json.loads(r.read())["token"]
+    return _TOKEN[base]
+
+
 def call(base: str, prompt: str, response: str) -> tuple[int, dict | str, float]:
     req = urllib.request.Request(
         f"{base}/api/v1/evaluate",
-        data=json.dumps({"prompt": prompt, "response": response}).encode(),
-        headers={"content-type": "application/json"},
+        data=json.dumps({"prompt": prompt, "response": response, "store": False, "source": "api"}).encode(),
+        headers={"content-type": "application/json", "authorization": f"Bearer {token(base)}"},
     )
     t = time.time()
     try:

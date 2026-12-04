@@ -1,22 +1,6 @@
-const STORAGE_KEY = "veril.apiBaseUrl";
-const DEFAULT_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
-
-export function getApiBase() {
-  try {
-    return (localStorage.getItem(STORAGE_KEY) || DEFAULT_BASE).replace(/\/$/, "");
-  } catch {
-    return DEFAULT_BASE;
-  }
-}
-
-export function setApiBase(url) {
-  try {
-    if (url && url.trim()) localStorage.setItem(STORAGE_KEY, url.trim().replace(/\/$/, ""));
-    else localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    /* storage unavailable: keep default */
-  }
-}
+// The API address is fixed at build time (VITE_API_BASE_URL); users never see or change it.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8001").replace(/\/$/, "");
+const TOKEN_KEY = "veril.token";
 
 export class ApiError extends Error {
   constructor(message, code, status) {
@@ -26,18 +10,19 @@ export class ApiError extends Error {
   }
 }
 
-const TOKEN_KEY = "veril.token";
+let memoryToken = "";
 let guestPromise = null;
 
-function readToken() {
+export function getToken() {
   try {
-    return localStorage.getItem(TOKEN_KEY) || "";
+    return localStorage.getItem(TOKEN_KEY) || memoryToken;
   } catch {
-    return "";
+    return memoryToken;
   }
 }
 
 export function setToken(token) {
+  memoryToken = token || "";
   try {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
@@ -46,16 +31,28 @@ export function setToken(token) {
   }
 }
 
-/** Every browser gets a private guest account on first use; no sign-in screen needed. */
+/** "Save my checks" (Settings → Privacy). Off: results are shown but not kept. */
+export function getSaveChecks() {
+  try {
+    return localStorage.getItem("veril.saveChecks") !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function setSaveChecks(on) {
+  try {
+    localStorage.setItem("veril.saveChecks", on ? "on" : "off");
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Every browser gets a private guest account on first use; signing in is optional. */
 async function ensureToken() {
-  const existing = readToken();
+  const existing = getToken();
   if (existing) return existing;
-  guestPromise ||= fetch(`${getApiBase()}/api/v1/auth/guest`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ label: "dashboard" }),
-  })
-    .then((r) => r.json())
+  guestPromise ||= rawRequest("/api/v1/auth/guest", { method: "POST", body: { label: "dashboard" } })
     .then((d) => {
       setToken(d.token);
       return d.token;
@@ -66,13 +63,17 @@ async function ensureToken() {
   return guestPromise;
 }
 
+const PUBLIC = ["/health", "/api/v1/auth/guest", "/api/v1/auth/link-code/redeem"];
+
 async function request(path, opts = {}, retried = false) {
-  const token = path.startsWith("/api/v1/") && !path.startsWith("/api/v1/auth/guest") ? await ensureToken().catch(() => "") : "";
+  const needsToken = !PUBLIC.includes(path);
+  const token = needsToken ? await ensureToken() : opts.token || "";
   try {
     return await rawRequest(path, { ...opts, token });
   } catch (e) {
-    if (e.status === 401 && token && !retried) {
-      setToken(""); // stale token (e.g. database reset): get a fresh guest and retry once
+    if (e.status === 401 && needsToken && !retried && path !== "/api/v1/auth/login") {
+      setToken(""); // stale token (signed out elsewhere, database reset): new guest, retry once
+      window.dispatchEvent(new Event("veril:auth-changed"));
       return request(path, opts, true);
     }
     throw e;
@@ -80,7 +81,7 @@ async function request(path, opts = {}, retried = false) {
 }
 
 async function rawRequest(path, { method = "GET", body, query, token } = {}) {
-  const url = new URL(`${getApiBase()}${path}`);
+  const url = new URL(`${API_BASE}${path}`);
   Object.entries(query || {}).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== "" && v !== false) url.searchParams.set(k, String(v));
   });
@@ -96,28 +97,37 @@ async function rawRequest(path, { method = "GET", body, query, token } = {}) {
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(`Can't reach the VeriL API at ${getApiBase()}. Check that the backend is running, or change the address in Settings.`, "NETWORK", 0);
+    throw new ApiError("VeriL can't be reached right now. Check your connection and try again.", "NETWORK", 0);
   }
 
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const err = data?.error || {};
-    const message = err.message || data?.detail || `Request failed with status ${res.status}`;
-    throw new ApiError(typeof message === "string" ? message : "Request failed", err.code || "REQUEST_FAILED", res.status);
+    let message = err.message || (typeof data?.detail === "string" ? data.detail : "") || `Request failed (${res.status})`;
+    if (Array.isArray(data?.detail)) message = "Please check the form and try again.";
+    throw new ApiError(message, err.code || "REQUEST_FAILED", res.status);
   }
   return data;
 }
 
 export const api = {
   health: () => request("/health"),
-  evaluate: (payload) => request("/api/v1/evaluate", { method: "POST", body: { source: "dashboard", ...payload } }),
+  evaluate: (payload) => request("/api/v1/evaluate", { method: "POST", body: { source: "dashboard", store: getSaveChecks(), ...payload } }),
   traces: (query) => request("/api/v1/traces", { query }),
   trace: (id) => request(`/api/v1/traces/${encodeURIComponent(id)}`),
   deleteTrace: (id) => request(`/api/v1/traces/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  clearTraces: () => request("/api/v1/traces", { method: "DELETE" }),
   stats: (days) => request("/api/v1/stats", { query: { days } }),
   policies: () => request("/api/v1/policies"),
   createPolicy: (p) => request("/api/v1/policies", { method: "POST", body: p }),
   updatePolicy: (id, p) => request(`/api/v1/policies/${encodeURIComponent(id)}`, { method: "PATCH", body: p }),
   deletePolicy: (id) => request(`/api/v1/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  me: () => request("/api/v1/auth/me"),
+  register: (email, password) => request("/api/v1/auth/register", { method: "POST", body: { email, password, label: "dashboard" } }),
+  login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "dashboard" } }),
+  logout: () => request("/api/v1/auth/logout", { method: "POST" }),
+  redeemLinkCode: (code) => request("/api/v1/auth/link-code/redeem", { method: "POST", body: { code, label: "dashboard" } }),
+  deleteMyData: () => request("/api/v1/me/data", { method: "DELETE" }),
 };

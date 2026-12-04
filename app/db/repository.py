@@ -80,7 +80,7 @@ def save_trace(
 def _summary(t: Trace) -> dict[str, Any]:
     return {
         "id": t.id,
-        "created_at": t.created_at.isoformat(),
+        "created_at": _as_utc(t.created_at).isoformat(),
         "source": t.source,
         "platform": t.platform,
         "prompt": t.prompt[:280],

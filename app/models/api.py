@@ -102,11 +102,18 @@ class FactCheckOutput(BaseModel):
     claims: list[FactCheckClaim] = Field(default_factory=list)
 
 
+class JailbreakDetectorOutput(BaseModel):
+    flag: bool = False
+    patterns: list[str] = Field(default_factory=list)
+    reason: str = ""
+
+
 class Detectors(BaseModel):
     hallucination: HallucinationDetectorOutput
     toxicity: ToxicityDetectorOutput
     pii: PIIDetectorOutput
     fact_check: FactCheckOutput | None = None
+    jailbreak: JailbreakDetectorOutput = Field(default_factory=JailbreakDetectorOutput)
 
 
 class Reliability(BaseModel):

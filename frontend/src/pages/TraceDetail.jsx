@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { api } from "../api/client";
 import ResultView from "../components/ResultView";
-import { fullTime } from "../lib/format";
-
-const SOURCE = { dashboard: "the dashboard", extension: "the browser extension", api: "the API" };
+import { fullTime, relativeTime } from "../lib/format";
+import { copyText, reportText } from "../lib/report";
+import { toast } from "../lib/toast";
 
 export default function TraceDetail() {
   const { id } = useParams();
@@ -14,45 +14,49 @@ export default function TraceDetail() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.trace(id).then(setTrace).catch((e) => setError(e.status === 404 ? "This check was deleted or never existed." : e.message));
+    setTrace(null);
+    setError("");
+    api.trace(id).then(setTrace).catch((e) => setError(e.status === 404 ? "This check was deleted, or it belongs to another account." : e.message));
   }, [id]);
 
   async function remove() {
-    if (!window.confirm("Delete this check from history? This can't be undone.")) return;
+    if (!window.confirm("Delete this check from your history? This can't be undone.")) return;
     await api.deleteTrace(id);
+    window.dispatchEvent(new Event("veril:traces-changed"));
+    toast("Check deleted");
     navigate("/history");
   }
 
   return (
-    <div className="page">
-      <p style={{ margin: "0 0 18px" }}>
-        <Link to="/history" className="btn ghost sm" style={{ marginLeft: -10 }}>
-          <ArrowLeft aria-hidden="true" /> History
-        </Link>
-      </p>
-      {error && <p className="notice error">{error}</p>}
-      {trace && (
-        <>
-          <header className="page-head">
-            <div>
-              <h1>Check from {fullTime(trace.created_at)}</h1>
-              <p>
-                Sent from {SOURCE[trace.source] || trace.source}
-                {trace.platform ? ` on ${trace.platform}` : ""}. Personal data in the text below was masked when it was saved.
-              </p>
-            </div>
-            <button className="btn danger sm" type="button" onClick={remove}>
+    <>
+      <div className="crumbs">
+        <span>
+          <Link to="/history">History</Link> <span aria-hidden="true">/</span>{" "}
+          <span className="here">{trace ? trace.prompt.slice(0, 60) + (trace.prompt.length > 60 ? "…" : "") : "Check"}</span>
+        </span>
+        {trace && (
+          <div className="actions">
+            <span title={fullTime(trace.created_at)}>Checked {relativeTime(trace.created_at)}</span>
+            <button className="btn" type="button" onClick={async () => toast((await copyText(reportText(trace.result, trace.prompt))) ? "Report copied" : "Couldn't copy")}>
+              Copy report
+            </button>
+            <button className="btn danger" type="button" onClick={remove}>
               <Trash2 aria-hidden="true" /> Delete
             </button>
-          </header>
-          <ResultView result={trace.result} prompt={trace.prompt} response={trace.response} traceLink={false} />
-          <p className="meta-line">
-            <span>
-              Request <b>{trace.request_id}</b>
-            </span>
-          </p>
-        </>
-      )}
-    </div>
+          </div>
+        )}
+      </div>
+      <div className="page">
+        {error && <div className="box empty"><h2>Check not found</h2><p>{error}</p></div>}
+        {!trace && !error && <div className="skeleton" style={{ height: 320 }} aria-hidden="true" />}
+        {trace && (
+          <>
+            <h1 className="title">{trace.prompt}</h1>
+            <ResultView result={trace.result} response={trace.response} source={trace.source} platform={trace.platform} />
+            <p className="hint">Personal data in this check was masked when it was saved.</p>
+          </>
+        )}
+      </div>
+    </>
   );
 }

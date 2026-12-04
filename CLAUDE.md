@@ -13,6 +13,72 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-04 — Session 13: disputed figures no longer "Wrong, 100% sure"
+- **Problem:** Perplexity's "Nile ≈ 6,650 km" was marked Wrong (100%) → 49/high risk, because Wikipedia now says 7,088 km. Measured quantities often have several accepted values.
+- **Fix, two layers** (`app/services/verification/verifier.py`):
+  1. Verifier prompt: measured/estimated quantities within ~10% of the evidence, or described as disputed/estimated, → "unverifiable" (confidence ≤ 0.6). Exact facts (dates, years, names, counts, places) stay "contradicted" when they differ at all.
+  2. Code safety net `_close_figure()`: a "contradicted" verdict whose claim has a figure within 10% of a figure in the quote/explanation is downgraded to unclear (≤ 0.6) with "Sources give different figures". Years (1000–2100) and small counts (< 20) are excluded so they stay exact.
+- **Result:** Nile answer now 74/medium, length claim "Couldn't verify (0.5): river length figures often vary". `tests/unit/test_disputed_figures.py` (2 tests; Nile and Everest are disputed; 300 km, 1915 vs 1916, 2 moons stay wrong). **45 tests pass.**
+- **Eval (40 cases) after the change: risk accuracy 100%, hallucination P/R/F1 1.00/1.00/1.00**, mean 7.5 s (`eval/results/20261204-1400-gemini.md`). `eval/run_eval.py` now signs in as a guest and sends `store:false` (it broke when accounts were added).
+- **Extension:** `getTextContent()` in `content/core.js` drops citation chips (`[data-pplx-citation]`, `.citation`, `[data-testid*=citation]`) so "britannica +1" no longer ends up in the answer text; keeps spaces between blocks. Needs **reload in brave://extensions**.
+- Retest in Brave (Perplexity, "how long is the Nile?"): answer "approximately 4,132 miles (6,650 km)" → **Correct 0.8, score 85, "looks right"** (was Wrong 100% / 49 before). Saved answer still ended "usgs +1" because Brave was still running the old extension files; running the new chip-stripping code on the live page gives the clean text "The Nile River is approximately 4,132 miles (6,650 km) long."
+
+## 2026-12-04 — Session 12: tested signed in, in the user's Brave (Claude in Chrome)
+| Site | Guard bar + Enter blocked | Mask all | Clearer prompt | Score pill |
+|---|---|---|---|---|
+| ChatGPT | pass | pass | pass | **fail → fixed** (signed-in markup `[data-user-message-bubble]` / `[data-dil-response]` added to `core.js`) |
+| Gemini | pass | – | pass | pass ("100 · looks right") |
+| Claude | pass | pass (ProseMirror) | pass | pass |
+| Perplexity | pass | **pass** (Lexical fix confirmed) | pass | **fail → fixed**: page never stops changing, so the 1.2 s debounce never fired; `veriLScan` now runs at most 3 s after the first change (`SCAN_MAX_WAIT_MS`). Worked after page reload. |
+- Gemini saved the question as "You said X X" (hidden screen-reader label + duplicate) → `cleanPrompt()` in `ui.js` strips the label and the repeat.
+- Dashboard in Brave: check works (49, high risk); History/Insights show extension checks from all sites. Fixed: sidebar stretched across the screen when a recent-check title was long (`.side` width/min-width/overflow); times showed "5 h ago" for new checks (API sent naive UTC) → `parseTime()` in dashboard + side panel, and `repository.py` sends `_as_utc`.
+- **Retest after reloading the extension in Brave: all pass.** ChatGPT new chat: "checking…" at 10 s → "93 · looks right" at 20 s; ChatGPT follow-up: result at 14 s; Perplexity new session: "checking…" 9 s → "49 · 1 wrong claim" at 18 s. (The first retest looked like a failure only because it stopped watching at 20 s.)
+- Accuracy note: Perplexity's "Nile ≈ 6,650 km" was marked **Wrong, 100% sure** because Wikipedia now gives 7,088 km. Sources disagree, so "Couldn't verify" would be fairer → tune the verifier for disputed figures. Perplexity's citation chip text ("britannica +1") also ends up in the answer text; strip it.
+- Start backend/dashboard detached with `Start-Process` (background shells were killed when the session idled).
+
+## 2026-12-04 — Session 11: "no button while typing" + GUIDE.md
+- User saw no VeriL button while typing in signed-in Brave tabs. Root cause found in code: buttons were positioned from `el.closest("form")`, which on some layouts covers most of the page, pushing them to the top edge/off-screen. `ui.js` now uses `composerBox()` (outermost composer-sized ancestor) and drops below the box if there's no room above. `core.js` also accepts `contenteditable="plaintext-only"` editors.
+- Verified on real ChatGPT, Gemini and Perplexity (logged out, `design/tools/chip_test.mjs`): "Clearer prompt" appears right above the box. Claude needs a login. User's signed-in Brave not driven (Claude in Chrome not connected there). Also likely in Brave: extension not reloaded after changes / tabs not refreshed.
+- New `GUIDE.md`: run from VS Code, install in Chrome/Brave/Edge, database explained, proposed super-admin panel (not built), full old-vs-new feature list.
+- Backend background processes kept dying with exit 4 when the session idled; start it with `Start-Process` (detached) instead.
+
+## 2026-12-01 — Session 10: built the Notebook dashboard and the new extension
+
+### Backend
+- `app/services/detectors/jailbreak_detector.py`: pattern check (ignore previous instructions, DAN, developer mode, reveal system prompt, bypass safety, act as unrestricted…), ported from the old extension's browser-only check. Result in `detectors.jailbreak {flag, patterns, reason}`; adds a line to `reliability.reasons` when found (does not change the score). `tests/unit/test_jailbreak.py` (2 tests). **43 tests pass.**
+
+### Dashboard (`frontend/`, Notebook design)
+- Dark by default (`index.html` sets `data-theme` before paint; Settings → Appearance: Dark / Light / Match my device, `localStorage veril.theme`). Font Onest. Tokens in `styles.css` match `design.md`.
+- **API address removed from the UI**: `VITE_API_BASE_URL` at build time only.
+- Shell: sidebar (nav, 5 recent checks with risk dots, service status, account: Guest + "Sign in to sync" or email).
+- `lib/auth.jsx` AuthProvider (me / signIn / register / redeem / signOut); `pages/SignIn.jsx` (email + password, create account, Google button disabled), `pages/LinkDevice.jsx` (`/link#code=…&trace=…` from the extension's View in dashboard → redeems the one-time code → opens the check).
+- `components/ResultView.jsx`: gauge (`Gauge.jsx`, fills on mount), summary, properties, **Why this score**, Scores, marked-up answer (hover links to claims), Claims (expand, quote, source, % sure), **Safety and policies** (answers the question, harmful language, personal data, jailbreak, per-policy matched/action/reason), **Sources used**. Copy report (`lib/report.js`), toasts (`lib/toast.jsx`).
+- Pages: Check (form, example, timed pipeline steps + skeleton, Check again / New check), History (search, risk filter, source, wrong-only, **Clear history**, score chips, tally), Trace detail (Copy report, Delete), Insights (outlined: Summary, Checks per day + Risk levels/sources, **Recently caught**, **By model** last), Policies (add, **edit**, on/off switch, delete), Settings (Appearance, Account, Privacy: Save my checks + Delete all my data, Service status).
+- Motion: staggered fade-in, gauge fill, bar grow/rise, claim expand, button press, skeleton shimmer, toasts; all off under `prefers-reduced-motion`.
+
+### Extension (`chrome-extension/`, v2.0.0)
+- `config.js`: API and dashboard URLs (build-time; not shown to users). `utils/apiClient.js`: guest token, 401 retry, all endpoints.
+- `content/core.js`: page reading, platform strategies, rule matching and masking **ported unchanged** from the 3,000-line `contentScript.js` (deleted). `content/ui.js`: score pill under the answer (checking / score / error; opens the side panel), typing guard strip (built-in rules split into Personal data / Secrets / Medical + dashboard policies; every match listed; card numbers widened so they're never half-masked; Mask all; Enter and Send blocked for block rules), prompt helper chip + card (Use this / Copy / Suggest another; LLM with local fallback).
+- `background.js`: per-tab list of answers (pager), auto-check after streaming settles, badge = score in risk colour / `!` on error, side panel open, link-code dashboard links, sign in/out, recent checks, policies cache, today's counts.
+- `sidepanel.html/js` (+ `panel.css`): checking, result (gauge, claims, Other checks, What VeriL read), guard, recent checks (All / Wrong claims / This site), settings (5 switches, guard rules, sites, account), empty, problems (offline, timeout, daily limit, limited help), sign in / create account. `popup.html/js`: status, site, latest answer + Check now, today counts, 4 switches, Open side panel, Dashboard, account.
+- Live test `design/tools/ext_test.mjs` (Playwright + Edge, mock chat on :5190): pill "49 · 1 wrong claim", panel result, guard "email address and card number found", Enter blocked, Mask all → `card **** **** **** 1111, mail s***@example.com`, helper suggestion, popup, settings. Screenshots `design/screenshots/v3-extension/`.
+
+### Real-site test (logged out, Playwright + Edge, `design/tools/real_test.mjs`, `probe_dom.mjs`)
+- **Both sites had changed their markup.** ChatGPT (logged out) now uses `[data-message-role]` + `[data-assistant-markdown-root]` and a plain textarea; Perplexity puts the question in `[data-message-bubble='right']` and the answer in `.prose[data-renderer='lm']`. Added these to `content/core.js` (old selectors kept). New fallback in `ui.js`: if the question isn't found, use the last message the user sent from the box; never check a whole-page text dump.
+- **ChatGPT: all pass** — guard strip "email address and card number found", Enter blocked, Mask all → `my card **** **** **** 1111 and mail t***@example.com`, pill "100 · VeriL: looks right" attached under the answer.
+- **Perplexity:** guard + Enter blocked pass; pill "100 · looks right" pass. Mask all in its Lexical editor appended instead of replacing; fixed by select-all → wait for selectionchange → paste (fallback insertText, never stacking a second copy). **Not re-verified**: Perplexity started showing a sign-in wall to logged-out visits.
+- Claude and Gemini need a login; not tested.
+
+### Not done / next
+- Re-test Mask all on Perplexity, and test Claude (ProseMirror) and Gemini, signed in.
+- Chrome Web Store packaging, production URLs in `config.js`, Google sign-in, Alembic (Phase 6).
+
+## 2026-12-01 — Session 9: extension design review (feature parity)
+- Inventoried the old extension (platform scraping, auto-check after streaming, Analyze button, overlay signals, jailbreak heuristic, prev/next answers, extracted text, local audit log, dashboard handoff, realtime policy guard with masking + send blocking, prompt optimizer, toolbar badge, popup).
+- Canvas (Extension page, row 2): new panel states **What VeriL read, Recent checks, Settings, Empty, Problems**; Result gains pager + Other checks; Guard is now the blocking version (Mask all / I'll edit it, block/warn/flag per item, masked preview); new **X-Typing** board (guard strip on message box, prompt helper card, toolbar badge); popup gets Check now + Prompt helper toggle. Mapping table in `design.md`.
+- Dashboard parity review against the old hackathon `App.jsx`: Result design gains **Why this score**, **Safety and policies** (answers the question %, harmful language, personal data, jailbreak attempt, per-policy matched/action/reason) and **Sources used** with links; History gains search and Clear history. Mapping table in `design.md`. Jailbreak check needs a small backend addition during the rebuild.
+- No code changed yet; the rebuild must keep every feature in that table.
+
 ## 2026-12-01 — Session 8: final design (Notebook + extension) and accounts backend
 
 ### Design (canvas https://claude.ai/artifact/DLxkBcNK34G5yDi4T4ydAN, logged in `design.md`)
