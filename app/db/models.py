@@ -111,6 +111,8 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     kind: Mapped[str] = mapped_column(String(12), default="guest")          # guest | registered
     email: Mapped[str | None] = mapped_column(String(254), unique=True, nullable=True)
+    name: Mapped[str | None] = mapped_column(String(80), nullable=True)                # full name, shown in the app
+    google_sub: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)  # Google account ID
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     role: Mapped[str] = mapped_column(String(12), default="user")             # user | admin | superadmin
     suspended: Mapped[bool] = mapped_column(Boolean, default=False)

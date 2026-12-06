@@ -26,12 +26,21 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    # Any localhost / 127.0.0.1 port in dev (Vite may pick 5173, 5174, ...).
-    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # Production: only the dashboard origins in CORS_ORIGINS. Dev: also any localhost port.
+    # (The extension calls the API from its background worker with host permissions, so it doesn't need CORS.)
+    allow_origins=[o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()],
+    allow_origin_regex=None if settings.app_env == "production" else r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,  # we use bearer tokens, not cookies
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-Id"],
 )
+
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "no-store",  # API answers hold private data; never cache them
+}
 
 
 @app.middleware("http")
@@ -44,6 +53,10 @@ async def request_context_middleware(request: Request, call_next):
 
     latency_ms = int((time.perf_counter() - start) * 1000)
     response.headers["x-request-id"] = request_id
+    for k, v in SECURITY_HEADERS.items():
+        response.headers.setdefault(k, v)
+    if settings.app_env == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     response.headers["x-latency-ms"] = str(latency_ms)
     logger.info(
         "request.completed",
@@ -75,6 +88,17 @@ async def app_error_handler(request: Request, exc: AppError):
     )
 
 
+def _validation_message(exc: RequestValidationError) -> str:
+    """First problem in plain words (pydantic's msg never contains the submitted value)."""
+    errs = exc.errors()
+    if not errs:
+        return "Request payload validation failed"
+    e = errs[0]
+    field = ".".join(str(x) for x in e.get("loc", [])[1:] if not isinstance(x, int)) or "request"
+    msg = str(e.get("msg", "is invalid")).removeprefix("Value error, ")
+    return f"{field}: {msg}"
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(request: Request, exc: RequestValidationError):
     logger.warning(
@@ -82,7 +106,8 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         extra={
             "request_id": getattr(request.state, "request_id", None),
             "path": request.url.path,
-            "errors": exc.errors(),
+            # field + reason only: never log the submitted values (they can be passwords)
+            "errors": [{"loc": e.get("loc"), "type": e.get("type")} for e in exc.errors()],
         },
     )
     return JSONResponse(
@@ -90,7 +115,7 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
         content={
             "error": {
                 "code": "INVALID_REQUEST",
-                "message": "Request payload validation failed",
+                "message": _validation_message(exc),
             }
         },
     )

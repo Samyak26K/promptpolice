@@ -141,7 +141,7 @@ def overview(days: int = 7) -> dict:
 # ------------------------------------------------------------------ users
 def _user_row(u: User, checks: int, last_seen: datetime | None, devices: int) -> dict:
     return {
-        "id": u.id, "email": u.email, "kind": u.kind, "role": u.role or "user", "suspended": bool(u.suspended),
+        "id": u.id, "email": u.email, "name": u.name, "kind": u.kind, "role": u.role or "user", "suspended": bool(u.suspended),
         "daily_limit": u.daily_limit, "created_at": _iso(u.created_at), "last_seen": _iso(last_seen),
         "checks": checks, "devices": devices,
     }
@@ -157,7 +157,8 @@ def list_users(q: str = "", kind: str = "", role: str = "", status: str = "", li
             .outerjoin(seen, seen.c.user_id == User.id)
         )
         if q:
-            stmt = stmt.where(or_(User.email.ilike(f"%{q.strip()}%"), User.id.like(f"{q.strip()}%")))
+            stmt = stmt.where(or_(User.email.ilike(f"%{q.strip()}%"), User.name.ilike(f"%{q.strip()}%"),
+                                  User.id.like(f"{q.strip()}%")))
         if kind in ("guest", "registered"):
             stmt = stmt.where(User.kind == kind)
         if role in ROLES:
@@ -168,7 +169,7 @@ def list_users(q: str = "", kind: str = "", role: str = "", status: str = "", li
             stmt = stmt.where(User.suspended.is_(False))
         total = s.scalar(select(func.count()).select_from(stmt.subquery()))
         rows = s.execute(
-            stmt.order_by(seen.c.seen.desc().nullslast(), User.created_at.desc()).offset(offset).limit(limit)
+            stmt.order_by(func.coalesce(seen.c.seen, User.created_at).desc()).offset(offset).limit(limit)
         ).all()
         ids = [u.id for u, _, _ in rows]
         devices = dict(
@@ -180,11 +181,17 @@ def list_users(q: str = "", kind: str = "", role: str = "", status: str = "", li
         return {"total": total, "items": [_user_row(u, n, seen_at, devices.get(u.id, 0)) for u, n, seen_at in rows]}
 
 
-def user_detail(user_id: str) -> dict:
+def _private_to(actor, owner_role: str | None) -> bool:
+    """Admins can't read the checks and policies of other admins or the super admin; only the super admin can."""
+    return actor is not None and not actor.is_superadmin and (owner_role or "user") != "user"
+
+
+def user_detail(user_id: str, actor=None) -> dict:
     with session_scope() as s:
         u = s.get(User, user_id)
         if u is None:
             raise not_found()
+        hidden = _private_to(actor, u.role) and actor.id != user_id
         tokens = s.scalars(select(Token).where(Token.user_id == user_id).order_by(Token.created_at.desc())).all()
         n_checks = s.scalar(select(func.count(Trace.id)).where(Trace.user_id == user_id))
         recent = s.scalars(select(Trace).where(Trace.user_id == user_id).order_by(Trace.created_at.desc()).limit(10)).all()
@@ -199,8 +206,9 @@ def user_detail(user_id: str) -> dict:
                      "last_used_at": _iso(t.last_used_at), "revoked": t.revoked}
                     for t in tokens
                 ],
-                "recent_checks": [_summary(t) for t in recent],
-                "policies": [_policy(p) for p in policies],
+                "recent_checks": [] if hidden else [_summary(t) for t in recent],
+                "policies": [] if hidden else [_policy(p) for p in policies],
+                "private": hidden,
             }
         )
         return row
@@ -233,7 +241,7 @@ def set_suspended(actor, user_id: str, suspended: bool, reason: str = "") -> dic
         if suspended:  # sign them out everywhere too
             s.execute(update(Token).where(Token.user_id == user_id).values(revoked=True))
     audit(actor, "user.suspend" if suspended else "user.unsuspend", "user", user_id, reason=reason or None)
-    return user_detail(user_id)
+    return user_detail(user_id, actor)
 
 
 def revoke_devices(actor, user_id: str) -> dict:
@@ -242,7 +250,7 @@ def revoke_devices(actor, user_id: str) -> dict:
         _guard_rank(actor, u)
         n = s.execute(update(Token).where(Token.user_id == user_id, Token.revoked.is_(False)).values(revoked=True)).rowcount
     audit(actor, "user.sign_out_all", "user", user_id, devices=n)
-    return user_detail(user_id)
+    return user_detail(user_id, actor)
 
 
 def set_daily_limit(actor, user_id: str, limit: int | None) -> dict:
@@ -254,7 +262,7 @@ def set_daily_limit(actor, user_id: str, limit: int | None) -> dict:
         before = u.daily_limit
         u.daily_limit = limit
     audit(actor, "user.daily_limit", "user", user_id, before=before, after=limit)
-    return user_detail(user_id)
+    return user_detail(user_id, actor)
 
 
 def set_role(actor, user_id: str, role: str) -> dict:
@@ -272,7 +280,7 @@ def set_role(actor, user_id: str, role: str) -> dict:
                 raise AppError(code="LAST_SUPERADMIN", message="There must always be at least one super admin.", status_code=400)
         u.role = role
     audit(actor, "user.role", "user", user_id, before=before, after=role)
-    return user_detail(user_id)
+    return user_detail(user_id, actor)
 
 
 def delete_user(actor, user_id: str) -> dict:
@@ -309,9 +317,11 @@ def purge_inactive_guests(actor, days: int = 30) -> dict:
 
 # ----------------------------------------------------------------- checks
 def list_checks(q: str = "", risk: str = "", source: str = "", platform: str = "", user_id: str = "",
-                limit: int = 50, offset: int = 0) -> dict:
+                limit: int = 50, offset: int = 0, actor=None) -> dict:
     with session_scope() as s:
-        stmt = select(Trace, User.email).outerjoin(User, User.id == Trace.user_id)
+        stmt = select(Trace, User.email, User.name).outerjoin(User, User.id == Trace.user_id)
+        if actor is not None and not actor.is_superadmin:  # other admins' checks stay private
+            stmt = stmt.where(or_(User.role.is_(None), User.role == "user", User.id == actor.id))
         if q:
             like = f"%{q.strip()}%"
             stmt = stmt.where(or_(Trace.prompt.ilike(like), Trace.response.ilike(like)))
@@ -326,18 +336,24 @@ def list_checks(q: str = "", risk: str = "", source: str = "", platform: str = "
         total = s.scalar(select(func.count()).select_from(stmt.subquery()))
         rows = s.execute(stmt.order_by(Trace.created_at.desc()).offset(offset).limit(limit)).all()
         items = []
-        for t, email in rows:
+        for t, email, name in rows:
             item = _summary(t)
             item["user_id"] = t.user_id
             item["user_email"] = email
+            item["user_name"] = name
             items.append(item)
         return {"total": total, "items": items}
 
 
-def get_check(trace_id: str) -> dict:
+def get_check(trace_id: str, actor=None) -> dict:
     t = get_trace_any(trace_id)
     if t is None:
         raise not_found("Check")
+    if actor is not None and not actor.is_superadmin and t.get("user_id") and t["user_id"] != actor.id:
+        with session_scope() as s:
+            owner = s.get(User, t["user_id"])
+            if owner is not None and _private_to(actor, owner.role):
+                raise not_found("Check")
     return t
 
 
@@ -347,6 +363,9 @@ def delete_check(actor, trace_id: str) -> None:
         if t is None:
             raise not_found("Check")
         owner = t.user_id
+        owner_user = s.get(User, owner) if owner else None
+        if owner_user is not None and owner != actor.id and _private_to(actor, owner_user.role):
+            raise not_found("Check")
         s.delete(t)
     audit(actor, "check.delete", "check", trace_id, owner=owner)
 
@@ -420,3 +439,61 @@ def make_superadmin(email: str, password: str | None) -> tuple[str, bool]:
         uid = u.id
     audit(None, "user.role", "user", uid, after="superadmin", via="command line")
     return uid, created
+
+
+# ------------------------------------------------------ account management (super admin)
+def create_account(actor, email: str, password: str, role: str = "user", name: str | None = None) -> dict:
+    """Create a registered account directly (e.g. a new admin)."""
+    from app.auth.service import _check_password, _clean_email, clean_name, hash_password
+
+    name = clean_name(name, required=True)
+    if role not in ROLES:
+        raise AppError(code="BAD_ROLE", message="Role must be user, admin or superadmin.", status_code=422)
+    email = _clean_email(email)
+    _check_password(password)
+    with session_scope() as s:
+        if s.scalar(select(User).where(User.email == email)) is not None:
+            raise AppError(code="EMAIL_TAKEN", message="An account with this email already exists.", status_code=409)
+        u = User(kind="registered", email=email, name=name, password_hash=hash_password(password), role=role)
+        s.add(u)
+        s.flush()
+        uid = u.id
+    audit(actor, "user.create", "user", uid, email=email, role=role)
+    return user_detail(uid, actor)
+
+
+def update_account(actor, user_id: str, email: str | None = None, password: str | None = None,
+                   name: str | None = None) -> dict:
+    """Change a user's name, email and/or password. A new password signs them out everywhere."""
+    from app.auth.service import _check_password, _clean_email, clean_name, hash_password
+
+    changes: dict = {}
+    with session_scope() as s:
+        u = _target(s, user_id)
+        if name is not None:
+            name = clean_name(name)
+            if name != u.name:
+                changes["name"] = {"before": u.name, "after": name}
+                u.name = name
+        if email is not None:
+            email = _clean_email(email)
+            if email != u.email:
+                if s.scalar(select(User).where(User.email == email, User.id != user_id)) is not None:
+                    raise AppError(code="EMAIL_TAKEN", message="An account with this email already exists.", status_code=409)
+                changes["email"] = {"before": u.email, "after": email}
+                u.email = email
+                u.kind = "registered"
+        if password:
+            if actor.id == user_id:
+                raise AppError(code="NOT_ON_YOURSELF", message="Change your own password from Settings.", status_code=400)
+            _check_password(password)
+            if not u.email:
+                raise AppError(code="NO_EMAIL", message="Give the account an email before setting a password.", status_code=422)
+            u.password_hash = hash_password(password)
+            u.kind = "registered"
+            n = s.execute(update(Token).where(Token.user_id == user_id, Token.revoked.is_(False)).values(revoked=True)).rowcount
+            changes["password"] = {"reset": True, "signed_out_devices": n}
+        if not changes:
+            raise AppError(code="NO_CHANGES", message="Nothing to change.", status_code=422)
+    audit(actor, "user.update", "user", user_id, **changes)
+    return user_detail(user_id, actor)

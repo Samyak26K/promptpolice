@@ -20,6 +20,7 @@ class CurrentUser:
     kind: str
     email: str | None
     token: str
+    name: str | None = None
     role: str = "user"
     suspended: bool = False
     daily_limit: int | None = None
@@ -47,7 +48,7 @@ async def optional_user(request: Request) -> CurrentUser | None:
     if user is None:
         return None
     return CurrentUser(
-        id=user["id"], kind=user["kind"], email=user["email"], token=token,
+        id=user["id"], kind=user["kind"], email=user["email"], token=token, name=user.get("name"),
         role=user.get("role") or "user", suspended=bool(user.get("suspended")), daily_limit=user.get("daily_limit"),
     )
 

@@ -372,3 +372,24 @@ h1.title { margin: 0; font-size: 36px; line-height: 1.2; font-weight: 700; lette
   .status-list { grid-template-columns: 1fr; }
   .hide-sm { display: none; }
 }
+
+/* ---------- pagination ---------- */
+.pager { display: flex; align-items: center; gap: 14px 20px; flex-wrap: wrap; justify-content: space-between; font-size: 13.5px; color: var(--muted); }
+.pager-size { display: inline-flex; align-items: center; gap: 8px; }
+.pager-size .select { width: auto; height: 32px; padding: 0 28px 0 10px; }
+.pager-count { font-variant-numeric: tabular-nums; margin-right: auto; }
+.pager-pages { display: flex; align-items: center; gap: 4px; }
+.pg { min-width: 32px; height: 32px; padding: 0 8px; display: inline-grid; place-items: center; border-radius: 7px; border: 1px solid var(--border); background: transparent; color: var(--ink-2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.pg:hover:not(:disabled) { border-color: var(--ink-2); color: var(--ink); }
+.pg.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.pg:disabled { opacity: .35; cursor: default; }
+.pg-gap { min-width: 20px; text-align: center; }
+@media (max-width: 640px) { .pager-count { width: 100%; order: -1; } .pg-gap, .pg[aria-label^="Page"]:not(.on) { display: none; } }
+
+/* ---------- admin account forms ---------- */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; }
+.form-grid label { display: grid; gap: 6px; font-size: 13.5px; color: var(--ink-2); }
+.form-grid .input, .form-grid .select { height: 38px; }
+.google-btn { min-height: 44px; display: flex; justify-content: center; }
+.account b, .account .muted-small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account small.muted-small { color: var(--muted); font-weight: 400; }

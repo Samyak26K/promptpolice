@@ -239,7 +239,7 @@ function settingsView() {
     <h2 class="sec">Sites</h2><section class="box pad" style="padding:10px 12px"><div class="chips">${sites}</div>
     <p class="muted" style="margin:6px 0 0;font-size:12.5px">Other sites: open this panel and press Check this page.</p></section>
     <h2 class="sec">Account</h2><section class="box pad" style="padding:10px 12px;display:flex;align-items:center;gap:10px">
-      <span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${user?.kind === "registered" ? esc(user.email) : "Guest (this browser only)"}</span>
+      <span class="grow" style="min-width:0;overflow:hidden;text-overflow:ellipsis">${user?.kind === "registered" ? esc(user.name ? `${user.name} · ${user.email}` : user.email) : "Guest (this browser only)"}</span>
       ${user?.kind === "registered" ? '<button class="btn sm" data-signout>Sign out</button>' : '<button class="btn sm primary" data-go="signin">Sign in</button>'}</section>`;
 }
 
@@ -248,6 +248,7 @@ function signinView() {
   return `<h1 style="margin:4px 0 0;font-size:20px;font-weight:700">${reg ? "Create your account" : "Sign in to sync"}</h1>
     <p class="muted" style="margin:0">See the same history, insights and policies here and in the dashboard.</p>
     <form id="signin" style="display:flex;flex-direction:column;gap:10px;margin-top:4px">
+      ${reg ? '<label class="field"><span>Full name</span><input type="text" name="name" autocomplete="name" maxlength="80" placeholder="Your name" required></label>' : ""}
       <label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
       <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${reg ? "new-password" : "current-password"}" ${reg ? 'minlength="8"' : ""} required></label>
       ${signin.error ? `<p class="err" role="alert">${esc(signin.error)}</p>` : ""}
@@ -403,7 +404,7 @@ app.addEventListener("submit", async (e) => {
   signin.busy = true;
   signin.error = "";
   render();
-  const res = await send({ type: "VERIL_SIGN_IN", mode: signin.mode, email: String(fd.get("email")).trim(), password: String(fd.get("password")) });
+  const res = await send({ type: "VERIL_SIGN_IN", mode: signin.mode, name: String(fd.get("name") || "").trim(), email: String(fd.get("email")).trim(), password: String(fd.get("password")) });
   signin.busy = false;
   if (res?.ok) {
     signin = { mode: "signin", error: "", busy: false };

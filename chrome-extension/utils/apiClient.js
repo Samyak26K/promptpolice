@@ -96,6 +96,6 @@ export const api = {
   me: () => request("/api/v1/auth/me"),
   linkCode: () => request("/api/v1/auth/link-code", { method: "POST" }),
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "extension" } }),
-  register: (email, password) => request("/api/v1/auth/register", { method: "POST", body: { email, password, label: "extension" } }),
+  register: (email, password, name) => request("/api/v1/auth/register", { method: "POST", body: { name, email, password, label: "extension" } }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
 };

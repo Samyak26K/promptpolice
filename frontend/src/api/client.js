@@ -63,7 +63,7 @@ async function ensureToken() {
   return guestPromise;
 }
 
-const PUBLIC = ["/health", "/api/v1/auth/guest", "/api/v1/auth/link-code/redeem"];
+const PUBLIC = ["/health", "/api/v1/auth/guest", "/api/v1/auth/link-code/redeem", "/api/v1/auth/providers"];
 
 async function request(path, opts = {}, retried = false) {
   const needsToken = !PUBLIC.includes(path);
@@ -125,7 +125,11 @@ export const api = {
   deletePolicy: (id) => request(`/api/v1/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   me: () => request("/api/v1/auth/me"),
-  register: (email, password) => request("/api/v1/auth/register", { method: "POST", body: { email, password, label: "dashboard" } }),
+  register: (name, email, password) => request("/api/v1/auth/register", { method: "POST", body: { name, email, password, label: "dashboard" } }),
+  providers: () => request("/api/v1/auth/providers"),
+  google: (credential) => request("/api/v1/auth/google", { method: "POST", body: { credential, label: "dashboard (Google)" } }),
+  updateMe: (name) => request("/api/v1/auth/me", { method: "PATCH", body: { name } }),
+  changePassword: (current_password, new_password) => request("/api/v1/auth/password", { method: "POST", body: { current_password, new_password } }),
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "dashboard" } }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
   redeemLinkCode: (code) => request("/api/v1/auth/link-code/redeem", { method: "POST", body: { code, label: "dashboard" } }),
@@ -141,6 +145,8 @@ export const admin = {
   signOutAll: (id) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/sign-out`, { method: "POST" }),
   setLimit: (id, daily_limit) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/limit`, { method: "PATCH", body: { daily_limit } }),
   setRole: (id, role) => request(`/api/v1/admin/users/${encodeURIComponent(id)}/role`, { method: "PATCH", body: { role } }),
+  createUser: (body) => request("/api/v1/admin/users", { method: "POST", body }),
+  updateUser: (id, body) => request(`/api/v1/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body }),
   deleteUser: (id) => request(`/api/v1/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
   cleanupGuests: (older_than_days) => request("/api/v1/admin/users/cleanup-guests", { method: "POST", body: { older_than_days } }),
   checks: (query) => request("/api/v1/admin/checks", { query }),

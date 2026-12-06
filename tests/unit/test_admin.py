@@ -24,7 +24,7 @@ def bearer(token: str) -> TestClient:
 def account(role: str = "user") -> tuple[TestClient, str, str]:
     """A registered account with the given role: (client, user_id, email)."""
     addr = email()
-    res = TestClient(app).post("/api/v1/auth/register", json={"email": addr, "password": "longenough"}).json()
+    res = TestClient(app).post("/api/v1/auth/register", json={"name": "Test User", "email": addr, "password": "longenough"}).json()
     uid = res["user"]["id"]
     if role == "superadmin":
         make_superadmin(addr, None)
@@ -111,7 +111,7 @@ def test_global_policy_applies_to_everyone_and_is_read_only_for_users():
 def test_settings_signups_and_audit_log():
     boss, _, _ = account("superadmin")
     assert boss.put("/api/v1/admin/settings", json={"signups_enabled": False}).json()["signups_enabled"] is False
-    res = TestClient(app).post("/api/v1/auth/register", json={"email": email(), "password": "longenough"})
+    res = TestClient(app).post("/api/v1/auth/register", json={"name": "Test User", "email": email(), "password": "longenough"})
     assert res.status_code == 403 and res.json()["error"]["code"] == "SIGNUPS_CLOSED"
     actions = [r["action"] for r in boss.get("/api/v1/admin/audit").json()["items"]]
     assert "settings.update" in actions
@@ -131,3 +131,32 @@ def test_guests_cannot_be_made_admin():
     boss, _, _ = account("superadmin")
     gid = guest_client().get("/api/v1/auth/me").json()["id"]
     assert boss.patch(f"/api/v1/admin/users/{gid}/role", json={"role": "admin"}).status_code == 422
+
+
+def test_superadmin_creates_and_edits_accounts():
+    boss, boss_id, _ = account("superadmin")
+    admin, _, _ = account("admin")
+    addr = email()
+    body = {"name": "New Admin", "email": addr, "password": "longenough", "role": "admin"}
+    assert admin.post("/api/v1/admin/users", json=body).status_code == 403
+    res = boss.post("/api/v1/admin/users", json=body)
+    assert res.status_code == 201 and res.json()["role"] == "admin"
+    uid = res.json()["id"]
+    assert boss.post("/api/v1/admin/users", json=body).status_code == 409
+    assert boss.post("/api/v1/admin/users", json={**body, "email": email(), "password": "short"}).status_code == 422
+
+    login = TestClient(app).post("/api/v1/auth/login", json={"email": addr, "password": "longenough"}).json()
+    new_admin = bearer(login["token"])
+    assert new_admin.get("/api/v1/admin/overview").status_code == 200
+
+    # admins can't edit accounts; super admin resets password -> old sessions end
+    assert admin.patch(f"/api/v1/admin/users/{uid}", json={"password": "newpassword1"}).status_code == 403
+    new_addr = email()
+    res = boss.patch(f"/api/v1/admin/users/{uid}", json={"email": new_addr, "password": "newpassword1"})
+    assert res.status_code == 200 and res.json()["email"] == new_addr
+    assert new_admin.get("/api/v1/auth/me").status_code == 401
+    ok = TestClient(app).post("/api/v1/auth/login", json={"email": new_addr, "password": "newpassword1"})
+    assert ok.status_code == 200
+    assert boss.patch(f"/api/v1/admin/users/{boss_id}", json={"password": "whatever123"}).status_code == 400
+    actions = [r["action"] for r in boss.get("/api/v1/admin/audit", params={"limit": 20}).json()["items"]]
+    assert "user.create" in actions and "user.update" in actions

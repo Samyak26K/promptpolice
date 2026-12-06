@@ -71,7 +71,7 @@ def _add_missing_columns() -> None:
         # admin panel (roles, suspension, per-user limits, global policies)
         added = {
             "users": [("role", "VARCHAR(12) DEFAULT 'user' NOT NULL"), ("suspended", "BOOLEAN DEFAULT FALSE NOT NULL"),
-                      ("daily_limit", "INTEGER")],
+                      ("daily_limit", "INTEGER"), ("name", "VARCHAR(80)"), ("google_sub", "VARCHAR(64)")],
             "policies": [("is_global", "BOOLEAN DEFAULT FALSE NOT NULL")],
         }
         for table, columns in added.items():

@@ -13,6 +13,29 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-06 — Session 16: security audit, full names, password change, Google sign-in
+- **Audit findings → fixes** (`tests/unit/test_security.py`, 12 tests):
+  - No brute-force protection → `app/auth/ratelimit.py` (in-memory): 5 wrong passwords per email or 20 per IP → 15 min wait (429); guest creation 30/h per IP (each guest has its own daily limit, so this closes a quota bypass); register 10/h; link-code redeem and Google 30/15 min.
+  - Unknown emails answered faster than wrong passwords (email enumeration) → dummy scrypt check.
+  - Suspended users could still sign in → 403 at login/Google.
+  - Admins could read other admins' and the super admin's checks → admin wall: `list_checks/get_check/delete_check/user_detail` take the actor; admins only see role "user" owners (+ themselves); user detail returns `private: true` with no checks/policies.
+  - Tokens never expired → registered devices unused `TOKEN_IDLE_DAYS` (30) are revoked on next use; guests don't expire.
+  - Validation errors logged submitted values (could include passwords) → only field + type logged; message now names the field.
+  - User regex policies ran unchecked (ReDoS) → `_safe_rules`: ≤200 chars, ≤50 rules, nested quantifiers like `(a+)+` refused (PolicyDefinition/Create/Update).
+  - CORS was localhost-regex with credentials → `CORS_ORIGINS` list, localhost only when `APP_ENV != production`, no credentials (bearer tokens), explicit methods/headers. Security headers on every response (nosniff, DENY frames, no-referrer, no-store; HSTS in production).
+  - Registering left the guest token active → retired.
+- **Full name:** `users.name` (+ `google_sub`), added by `_add_missing_columns`. Register requires a name (dashboard + extension side panel); sign-in stays email + password. `PATCH /auth/me` {name}; admin create/edit include name; users search by name; sidebar, admin lists and checks show names.
+- **Password change:** `POST /auth/password` {current_password, new_password} → signs out other devices. Settings → Account has Full name + Change password.
+- **Google sign-in:** `POST /auth/google` {credential} verifies the Google ID token at Google's tokeninfo endpoint (aud = `GOOGLE_CLIENT_ID`, issuer, verified email), matches by Google ID then email, guest data moves in. `GET /auth/providers` tells the dashboard; `components/GoogleButton.jsx` loads Google Identity Services and renders the button only when a client ID is set. **Needs a Google Cloud OAuth client ID** (not created yet), so the button is hidden for now.
+- **67 tests pass.** Browser: sign-up with name, Settings name + password change, real sign-in form, admin list with names; test account removed. Local super admin named "Samyak Khobragade".
+
+## 2026-12-06 — Session 15: pagination + super admin account management
+- **Pagination:** `frontend/src/components/Pagination.jsx` — `usePaging(key)` keeps `?page=&size=` in the URL (Back works, links keep the place) and remembers rows per page in `localStorage veril.rows.<key>`; `useResetPage` goes to page 1 when filters change; `useClampPage` jumps back if the page is past the end. Component: Rows per page 10/25/50/100, "11–20 of 23 users", first/prev/numbers with gaps/next/last. Replaces "Show more" on History, Admin Users, All checks, Audit log.
+- **Account management (super admin only):** `POST /admin/users` {email, password, role} creates an account (e.g. a new admin); `PATCH /admin/users/{id}` {email?, password?} changes email / resets password (signs them out everywhere; not on yourself). Audit actions `user.create`, `user.update`. UI: "New account" form on Users, "Account details" box on user detail.
+- Users list now sorted by last seen, else join date, so new accounts appear at the top.
+- First super admin created locally: samyak@gmail.com (password set by the user).
+- **Tests:** `test_superadmin_creates_and_edits_accounts`. **55 pass.** Browser-checked: pager on Users (23 users, 3 pages) and History, created → edited → deleted a temporary admin through the UI (test audit rows removed).
+
 ## 2026-12-04 — Session 14: admin panel (admin + super admin)
 - **Roles:** `users.role` user | admin | superadmin, `users.suspended`, `users.daily_limit` (None = default, -1 = none, 0 = off). Columns added by `_add_missing_columns()`.
 - **Backend:** `app/admin/service.py` (overview, users list/detail, suspend + revoke tokens, sign out all, per-user limit, set role, delete user + data, guest cleanup, all checks, global policies, retention purge, audit), `app/admin/settings_store.py` (`app_settings` table, 30 s cache: signups_enabled, default_daily_limit, retention_days, store_checks), `app/admin/__main__.py` (`python -m app.admin create-superadmin EMAIL`, `list-admins`), `app/api/v1/routes/admin.py` (`/api/v1/admin/*`). `deps.require_admin / require_superadmin`; suspended users get 403 `ACCOUNT_SUSPENDED`; register returns 403 `SIGNUPS_CLOSED` when switched off; `/auth/me` includes role.

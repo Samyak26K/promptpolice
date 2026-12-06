@@ -8,6 +8,8 @@ POST   /admin/users/{id}/sign-out           admin    revoke all devices
 PATCH  /admin/users/{id}/limit              admin    {daily_limit: int | -1 | null}
 PATCH  /admin/users/{id}/role               super    {role}
 DELETE /admin/users/{id}                    super    user + all their data
+POST   /admin/users                         super    {email, password, role}  create account
+PATCH  /admin/users/{id}                    super    {email?, password?}  edit / reset password
 POST   /admin/users/cleanup-guests          super    {older_than_days}
 GET    /admin/checks                        admin    ?q&risk&source&platform&user_id&limit&offset
 GET    /admin/checks/{id}                   admin
@@ -47,6 +49,19 @@ class RoleIn(BaseModel):
     role: str
 
 
+class AccountIn(BaseModel):
+    name: str = Field(default="", max_length=120)
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=200)
+    role: str = "user"
+
+
+class AccountUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    email: str | None = Field(default=None, max_length=254)
+    password: str | None = Field(default=None, max_length=200)
+
+
 class CleanupIn(BaseModel):
     older_than_days: int = Field(default=30, ge=1, le=3650)
 
@@ -79,14 +94,24 @@ async def users(
     return await run(service.list_users, q, kind, role, status, limit, offset)
 
 
+@router.post("/users", status_code=201)
+async def create_account(body: AccountIn, me: CurrentUser = Depends(require_superadmin)):
+    return await run(service.create_account, me, body.email, body.password, body.role, body.name)
+
+
 @router.post("/users/cleanup-guests")
 async def cleanup_guests(body: CleanupIn, me: CurrentUser = Depends(require_superadmin)):
     return await run(service.purge_inactive_guests, me, body.older_than_days)
 
 
 @router.get("/users/{user_id}")
-async def user(user_id: str, _: CurrentUser = Depends(require_admin)):
-    return await run(service.user_detail, user_id)
+async def user(user_id: str, me: CurrentUser = Depends(require_admin)):
+    return await run(service.user_detail, user_id, me)
+
+
+@router.patch("/users/{user_id}")
+async def update_account(user_id: str, body: AccountUpdate, me: CurrentUser = Depends(require_superadmin)):
+    return await run(service.update_account, me, user_id, body.email, body.password, body.name)
 
 
 @router.post("/users/{user_id}/suspend")
@@ -119,14 +144,14 @@ async def delete_user(user_id: str, me: CurrentUser = Depends(require_superadmin
 async def checks(
     q: str = "", risk: str = "", source: str = "", platform: str = "", user_id: str = "",
     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
-    _: CurrentUser = Depends(require_admin),
+    me: CurrentUser = Depends(require_admin),
 ):
-    return await run(service.list_checks, q, risk, source, platform, user_id, limit, offset)
+    return await run(service.list_checks, q, risk, source, platform, user_id, limit, offset, me)
 
 
 @router.get("/checks/{trace_id}")
-async def check(trace_id: str, _: CurrentUser = Depends(require_admin)):
-    return await run(service.get_check, trace_id)
+async def check(trace_id: str, me: CurrentUser = Depends(require_admin)):
+    return await run(service.get_check, trace_id, me)
 
 
 @router.delete("/checks/{trace_id}", status_code=204)

@@ -5,8 +5,8 @@ import { admin } from "../../api/client";
 import ResultView from "../../components/ResultView";
 import { FROM_LABEL, PLATFORM_LABEL, fullTime, relativeTime } from "../../lib/format";
 import { toast } from "../../lib/toast";
+import Pagination, { useClampPage, usePaging, useResetPage } from "../../components/Pagination";
 
-const PAGE = 50;
 const RISKS = [["", "All"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
 
 export function AdminChecks() {
@@ -19,10 +19,14 @@ export function AdminChecks() {
   const risk = params.get("risk") || "";
   const platform = params.get("platform") || "";
   const userId = params.get("user_id") || "";
+  const paging = usePaging("admin-checks");
+  useResetPage(paging.setPage, [query]);
+  useClampPage(data, paging);
 
   const set = (k, v) => {
     const next = new URLSearchParams(params);
     v ? next.set(k, v) : next.delete(k);
+    next.delete("page");
     setParams(next, { replace: true });
   };
 
@@ -33,13 +37,8 @@ export function AdminChecks() {
 
   useEffect(() => {
     setError("");
-    admin.checks({ q: query, risk, platform, user_id: userId, limit: PAGE }).then(setData).catch((e) => setError(e.message));
-  }, [query, risk, platform, userId]);
-
-  async function more() {
-    const d = await admin.checks({ q: query, risk, platform, user_id: userId, limit: PAGE, offset: data.items.length });
-    setData((prev) => ({ ...d, items: [...prev.items, ...d.items] }));
-  }
+    admin.checks({ q: query, risk, platform, user_id: userId, limit: paging.size, offset: paging.offset }).then(setData).catch((e) => setError(e.message));
+  }, [query, risk, platform, userId, paging.size, paging.offset]);
 
   return (
     <div className="page wide">
@@ -75,7 +74,7 @@ export function AdminChecks() {
                   <tr key={t.id} onClick={() => navigate(`/admin/checks/${t.id}`)}>
                     <td style={{ maxWidth: 420 }}><span className="q">{t.prompt}</span><span className="a">{t.response}</span></td>
                     <td className="num"><span className={`score-chip ${t.risk_level}`}>{Math.round(t.score)}</span></td>
-                    <td className="hide-sm"><Link to={`/admin/users/${t.user_id}`} onClick={(e) => e.stopPropagation()} className="muted">{t.user_email || (t.user_id ? `Guest ${t.user_id.slice(0, 8)}` : "No owner")}</Link></td>
+                    <td className="hide-sm"><Link to={`/admin/users/${t.user_id}`} onClick={(e) => e.stopPropagation()} className="muted">{t.user_name || t.user_email || (t.user_id ? `Guest ${t.user_id.slice(0, 8)}` : "No owner")}</Link></td>
                     <td className="muted hide-sm">{t.platform ? PLATFORM_LABEL[t.platform] || t.platform : FROM_LABEL[t.source]}</td>
                     <td className="num muted" title={fullTime(t.created_at)}>{relativeTime(t.created_at)}</td>
                   </tr>
@@ -83,10 +82,7 @@ export function AdminChecks() {
               </tbody>
             </table>
           </section>
-          <div className="compose-actions">
-            <span className="hint">Showing {data.items.length} of {data.total}</span>
-            {data.items.length < data.total && <button className="btn" type="button" onClick={more}>Show more</button>}
-          </div>
+          <Pagination total={data.total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} label="checks" />
         </>
       ))}
     </div>

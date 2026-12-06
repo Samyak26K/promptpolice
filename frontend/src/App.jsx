@@ -121,10 +121,10 @@ function Sidebar({ health }) {
           {!health ? "Connecting…" : !up ? "Service offline" : ok ? "Checking is working" : "Checking is limited right now"}
         </span>
         <Link to={registered ? "/settings" : "/signin"} className="account">
-          <span className="avatar">{registered ? user.email[0].toUpperCase() : <User size={15} aria-hidden="true" />}</span>
-          <span>
-            <b>{registered ? user.email : "Guest"}</b>
-            {!registered && <small>Sign in to sync</small>}
+          <span className="avatar">{registered ? (user.name || user.email)[0].toUpperCase() : <User size={15} aria-hidden="true" />}</span>
+          <span style={{ minWidth: 0 }}>
+            <b>{registered ? user.name || user.email : "Guest"}</b>
+            {registered ? user.name && <small className="muted-small">{user.email}</small> : <small>Sign in to sync</small>}
           </span>
         </Link>
       </div>

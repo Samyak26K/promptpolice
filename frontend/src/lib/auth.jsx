@@ -17,7 +17,7 @@ export function AuthProvider({ children }) {
 
   async function adopt(res) {
     setToken(res.token);
-    setUser(res.user ? { id: res.user.id, kind: res.user.kind, email: res.user.email } : null);
+    setUser(res.user || null);
     await refresh();
   }
 
@@ -25,7 +25,8 @@ export function AuthProvider({ children }) {
     user,
     refresh,
     signIn: async (email, password) => adopt(await api.login(email, password)),
-    register: async (email, password) => adopt(await api.register(email, password)),
+    register: async (name, email, password) => adopt(await api.register(name, email, password)),
+    google: async (credential) => adopt(await api.google(credential)),
     redeem: async (code) => adopt(await api.redeemLinkCode(code)),
     signOut: async () => {
       await api.logout().catch(() => {});

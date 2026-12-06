@@ -54,7 +54,7 @@ def test_register_turns_guest_into_account_and_keeps_data():
     g = guest_client()
     g.post("/api/v1/evaluate", json={"prompt": "p", "response": "r"})
     addr = email()
-    res = g.post("/api/v1/auth/register", json={"email": addr, "password": "correct-horse"})
+    res = g.post("/api/v1/auth/register", json={"name": "Test User", "email": addr, "password": "correct-horse"})
     assert res.status_code == 201
     acct = with_bearer(res.json()["token"])
     me = acct.get("/api/v1/auth/me").json()
@@ -64,16 +64,16 @@ def test_register_turns_guest_into_account_and_keeps_data():
 
 def test_register_validation_and_duplicates():
     c = TestClient(app)
-    assert c.post("/api/v1/auth/register", json={"email": "nope", "password": "longenough"}).status_code == 422
-    assert c.post("/api/v1/auth/register", json={"email": email(), "password": "short"}).status_code == 422
+    assert c.post("/api/v1/auth/register", json={"name": "Test User", "email": "nope", "password": "longenough"}).status_code == 422
+    assert c.post("/api/v1/auth/register", json={"name": "Test User", "email": email(), "password": "short"}).status_code == 422
     addr = email()
-    assert c.post("/api/v1/auth/register", json={"email": addr, "password": "longenough"}).status_code == 201
-    assert c.post("/api/v1/auth/register", json={"email": addr, "password": "longenough"}).status_code == 409
+    assert c.post("/api/v1/auth/register", json={"name": "Test User", "email": addr, "password": "longenough"}).status_code == 201
+    assert c.post("/api/v1/auth/register", json={"name": "Test User", "email": addr, "password": "longenough"}).status_code == 409
 
 
 def test_login_moves_guest_data_into_account_and_retires_guest_token():
     addr = email()
-    TestClient(app).post("/api/v1/auth/register", json={"email": addr, "password": "longenough"})
+    TestClient(app).post("/api/v1/auth/register", json={"name": "Test User", "email": addr, "password": "longenough"})
 
     g = guest_client()
     guest_token = g.headers["Authorization"].split()[1]

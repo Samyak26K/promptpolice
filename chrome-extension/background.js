@@ -316,7 +316,7 @@ const handlers = {
 
   async VERIL_SIGN_IN(msg) {
     try {
-      const res = msg.mode === "register" ? await api.register(msg.email, msg.password) : await api.login(msg.email, msg.password);
+      const res = msg.mode === "register" ? await api.register(msg.email, msg.password, msg.name) : await api.login(msg.email, msg.password);
       await setToken(res.token);
       await refreshUser();
       policyCache.at = 0;

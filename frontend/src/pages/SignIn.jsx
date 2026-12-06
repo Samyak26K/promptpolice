@@ -3,15 +3,18 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { Logo } from "../App";
 import { useAuth } from "../lib/auth";
 import { toast } from "../lib/toast";
+import GoogleButton from "../components/GoogleButton";
 
 export default function SignIn() {
   const [params] = useSearchParams();
   const [mode, setMode] = useState(params.get("mode") === "register" ? "register" : "signin");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [googleOn, setGoogleOn] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const { user, signIn, register } = useAuth();
+  const { user, signIn, register, google } = useAuth();
   const navigate = useNavigate();
   const registering = mode === "register";
 
@@ -20,13 +23,14 @@ export default function SignIn() {
     setBusy(true);
     setError("");
     try {
-      await (registering ? register(email.trim(), password) : signIn(email.trim(), password));
+      await (registering ? register(name.trim(), email.trim(), password) : signIn(email.trim(), password));
       window.dispatchEvent(new Event("veril:traces-changed"));
       toast(registering ? "Account created" : "Signed in");
       navigate("/");
     } catch (err) {
       setError(
         err.code === "BAD_CREDENTIALS" ? "That email and password don't match."
+          : err.code === "ACCOUNT_SUSPENDED" ? "This account has been suspended. Contact the VeriL team."
           : err.code === "EMAIL_TAKEN" ? "There's already an account with that email. Sign in instead."
           : err.message,
       );
@@ -39,7 +43,7 @@ export default function SignIn() {
     return (
       <div className="auth">
         <h1 className="title" style={{ fontSize: 28 }}>You're signed in</h1>
-        <p className="muted">as {user.email}. You can sign out in Settings.</p>
+        <p className="muted">as {user.name ? `${user.name} (${user.email})` : user.email}. You can sign out in Settings.</p>
       </div>
     );
   }
@@ -51,9 +55,25 @@ export default function SignIn() {
         <h1 className="title" style={{ fontSize: 28 }}>{registering ? "Create your account" : "Sign in to VeriL"}</h1>
         <p className="muted" style={{ margin: "4px 0 0" }}>See the same history, insights and policies here and in the extension.</p>
       </div>
-      <button type="button" className="btn lg" disabled title="Coming soon">Continue with Google</button>
-      <div className="divider">or</div>
+      <GoogleButton onReady={setGoogleOn} onCredential={async (credential) => {
+        setError("");
+        try {
+          await google(credential);
+          window.dispatchEvent(new Event("veril:traces-changed"));
+          toast("Signed in with Google");
+          navigate("/");
+        } catch (err) {
+          setError(err.message);
+        }
+      }} />
+      {googleOn && <div className="divider">or</div>}
       <form onSubmit={submit}>
+        {registering && (
+          <label className="field">
+            <span>Full name</span>
+            <input className="input" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your full name" maxLength={80} required />
+          </label>
+        )}
         <label className="field">
           <span>Email</span>
           <input className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required />

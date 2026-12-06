@@ -4,8 +4,8 @@ import { Search } from "lucide-react";
 import { api } from "../api/client";
 import { FROM_LABEL, PLATFORM_LABEL, fullTime, relativeTime } from "../lib/format";
 import { toast } from "../lib/toast";
+import Pagination, { useClampPage, usePaging, useResetPage } from "../components/Pagination";
 
-const PAGE = 25;
 const RISKS = [["", "All"], ["high", "High"], ["medium", "Medium"], ["low", "Low"]];
 
 export function Tally({ item }) {
@@ -34,6 +34,9 @@ export default function History() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const paging = usePaging("history");
+  useResetPage(paging.setPage, [risk, flagged, source, query]);
+  useClampPage(data, paging);
 
   useEffect(() => {
     const id = setTimeout(() => setQuery(q.trim()), 300);
@@ -45,19 +48,14 @@ export default function History() {
     setLoading(true);
     setError("");
     api
-      .traces({ limit: PAGE, offset: 0, risk, flagged, source, q: query })
+      .traces({ limit: paging.size, offset: paging.offset, risk, flagged, source, q: query })
       .then((d) => alive && setData(d))
       .catch((e) => alive && setError(e.message))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [risk, flagged, source, query, reload]);
-
-  async function loadMore() {
-    const d = await api.traces({ limit: PAGE, offset: data.items.length, risk, flagged, source, q: query });
-    setData((prev) => ({ ...d, items: [...prev.items, ...d.items] }));
-  }
+  }, [risk, flagged, source, query, reload, paging.size, paging.offset]);
 
   async function clearAll() {
     if (!window.confirm("Delete every check in your history? Your policies stay. This can't be undone.")) return;
@@ -145,10 +143,7 @@ export default function History() {
                 </tbody>
               </table>
             </section>
-            <div className="compose-actions">
-              <span className="hint">Showing {data.items.length} of {data.total}</span>
-              {data.items.length < data.total && <button className="btn" type="button" onClick={loadMore}>Show more</button>}
-            </div>
+            <Pagination total={data.total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} label="checks" />
           </>
         )}
       </div>

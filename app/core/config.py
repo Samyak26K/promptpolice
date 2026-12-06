@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     max_news_articles: int = 3
     evidence_contact: str = "https://github.com"   # contact URL sent to Wikipedia in the User-Agent
 
+    # --- Security / sign-in ---
+    cors_origins: str = ""            # comma list of allowed dashboard origins in production, e.g. https://veril.vercel.app
+    google_client_id: str = ""        # OAuth client ID (Web) from Google Cloud Console; empty = Google sign-in off
+    token_idle_days: int = 30         # signed-in devices unused this long must sign in again (guests never expire)
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

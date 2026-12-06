@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { admin } from "../../api/client";
 import { useAuth } from "../../lib/auth";
 import { toast } from "../../lib/toast";
+import Pagination, { useClampPage, usePaging, useResetPage } from "../../components/Pagination";
 
 export function AdminSettings() {
   const { user } = useAuth();
@@ -132,6 +133,8 @@ const ACTION_LABEL = {
   "user.daily_limit": "Changed a daily limit",
   "user.role": "Changed a role",
   "user.delete": "Deleted a user",
+  "user.create": "Created an account",
+  "user.update": "Edited an account",
   "guests.cleanup": "Cleaned up guests",
   "check.delete": "Deleted a check",
   "policy.create": "Added a policy for everyone",
@@ -151,9 +154,12 @@ export function AdminAudit() {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [action, setAction] = useState("");
+  const paging = usePaging("admin-audit");
+  useResetPage(paging.setPage, [action]);
+  useClampPage(data, paging);
   useEffect(() => {
-    admin.audit({ action, limit: 200 }).then(setData).catch((e) => setError(e.message));
-  }, [action]);
+    admin.audit({ action, limit: paging.size, offset: paging.offset }).then(setData).catch((e) => setError(e.message));
+  }, [action, paging.size, paging.offset]);
 
   return (
     <div className="page wide">
@@ -186,6 +192,7 @@ export function AdminAudit() {
           </table>
         </section>
       ))}
+      {data && <Pagination total={data.total} page={paging.page} size={paging.size} onPage={paging.setPage} onSize={paging.setSize} label="entries" />}
     </div>
   );
 }

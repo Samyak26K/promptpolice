@@ -105,6 +105,8 @@ The API and dashboard addresses the extension uses are in `chrome-extension/conf
 | All checks across users · delete a check | ✅ | ✅ |
 | Policies for everyone (apply to every user and the extension) | ✅ | ✅ |
 | Audit log (every admin action, can't be edited) | ✅ | ✅ |
+| Create accounts with name (user / admin / super admin) | – | ✅ |
+| Edit email, reset password (signs them out everywhere) | – | ✅ |
 | Change roles (make admin / super admin) | – | ✅ |
 | Delete a user and all their data | – | ✅ |
 | Service settings: new accounts on/off, save checks on/off, default daily limit, keep checks for N days, clean up unused guests | read only | ✅ |
@@ -119,7 +121,23 @@ It asks for a password if the account doesn't exist yet, or promotes your existi
 
 Code: `app/admin/` (service, settings store, command line), `app/api/v1/routes/admin.py`, `frontend/src/pages/admin/`. New tables `audit_log`, `app_settings`; new columns `users.role`, `users.suspended`, `users.daily_limit`, `policies.is_global`.
 
-## 5. Feature list — old project vs new version
+## 5. Security — the walls
+
+| Layer | What protects it |
+|---|---|
+| Who are you | Every request carries a bearer token; only its SHA-256 hash is stored. Passwords: scrypt with salt. |
+| Your data vs mine | Every query filters by `user_id`; someone else's check or policy answers "not found". |
+| Roles | Server checks the role on every admin route (403). Hiding buttons is only cosmetic. Admins can't see other admins' or the super admin's checks. |
+| Guessing passwords | 5 wrong tries per email (20 per network) → 15 minute wait. Unknown emails take the same time to answer. |
+| Abuse | New guests 30/hour per network, accounts 10/hour, daily check limit per user. |
+| Old sessions | Signed-in devices unused 30 days must sign in again; changing a password signs out other devices; suspend signs out everywhere. |
+| Browser attacks | CORS allows only our dashboard in production; no cookies; nosniff / no framing / no referrer / no caching headers; HSTS in production. |
+| Bad input | Size limits on every field; risky regex in policies refused; submitted values never logged. |
+| Records | Every admin action in the audit log. |
+
+**Google sign-in setup (once):** Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID → Web application → add `http://localhost:5180` (and the live dashboard URL) under *Authorized JavaScript origins* → copy the client ID into `.env` as `GOOGLE_CLIENT_ID=…` → restart the backend. The "Continue with Google" button appears by itself.
+
+## 6. Feature list — old project vs new version
 
 ✅ kept · ⬆ kept and improved · ➕ new · ➡ replaced by something better
 

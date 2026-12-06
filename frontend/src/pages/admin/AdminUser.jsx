@@ -14,6 +14,9 @@ export default function AdminUser() {
   const [error, setError] = useState("");
   const [limit, setLimit] = useState("");
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [password, setPassword] = useState("");
   const isSuper = me?.role === "superadmin";
   const isMe = me?.id === id;
 
@@ -21,6 +24,8 @@ export default function AdminUser() {
     admin.user(id).then((d) => {
       setU(d);
       setLimit(d.daily_limit == null ? "" : String(d.daily_limit));
+      setEmail(d.email || "");
+      setFullName(d.name || "");
     }).catch((e) => setError(e.status === 404 ? "This user doesn't exist (it may have been deleted)." : e.message));
   useEffect(() => {
     load();
@@ -43,7 +48,7 @@ export default function AdminUser() {
   if (error) return <div className="page"><div className="box empty"><h2>User not found</h2><p>{error}</p></div></div>;
   if (!u) return <div className="page"><div className="skeleton" style={{ height: 320 }} /></div>;
 
-  const name = u.email || `Guest ${u.id.slice(0, 8)}`;
+  const name = u.name || u.email || `Guest ${u.id.slice(0, 8)}`;
   const canManage = !isMe && (u.role === "user" || isSuper);
 
   return (
@@ -54,7 +59,7 @@ export default function AdminUser() {
           <h1 className="title" style={{ fontSize: 30 }}>{name}</h1>
           <p className="lede">
             <span className={`tag ${u.role === "superadmin" ? "red" : u.role === "admin" ? "amber" : ""}`}>{ROLE_LABEL[u.role]}</span>{" "}
-            {u.kind === "guest" ? "Guest (no email)" : "Registered account"} · joined {fullTime(u.created_at)}
+            {u.kind === "guest" ? "Guest (no email)" : u.name ? u.email : "Registered account"} · joined {fullTime(u.created_at)}
             {u.suspended && <> · <b style={{ color: "var(--red)" }}>Suspended</b></>}
           </p>
         </div>
@@ -69,6 +74,31 @@ export default function AdminUser() {
           <div className="figure"><b>{u.policies.length}</b><span>own policies</span><small>&nbsp;</small></div>
         </div>
       </section>
+
+      {isSuper && !isMe && (
+        <section className="box">
+          <h2>Account details</h2>
+          <form className="form-grid" onSubmit={(e) => {
+            e.preventDefault();
+            const body = {};
+            if (fullName.trim() !== (u.name || "")) body.name = fullName.trim();
+            if (email.trim() && email.trim().toLowerCase() !== (u.email || "")) body.email = email.trim();
+            if (password) {
+              if (password.length < 8) return toast("Password needs at least 8 characters");
+              body.password = password;
+            }
+            if (!Object.keys(body).length) return toast("Nothing changed");
+            if (body.password && !window.confirm(`Set a new password for ${name}? They'll be signed out on every device.`)) return;
+            act(() => admin.updateUser(id, body), body.password ? "Account saved, user signed out everywhere" : "Account saved").then(() => setPassword(""));
+          }}>
+            <label>Full name<input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={80} placeholder="First and last name" autoComplete="off" /></label>
+            <label>Email<input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="off" /></label>
+            <label>New password<input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to keep it" autoComplete="new-password" /></label>
+            <button className="btn primary" type="submit" disabled={busy} style={{ height: 38 }}>Save changes</button>
+          </form>
+          <p className="muted" style={{ fontSize: 13, margin: "10px 0 0" }}>{u.kind === "guest" ? "Adding an email and password turns this guest into a registered account." : "A new password signs the user out on every device. Passwords are stored hashed; nobody can see the old one."}</p>
+        </section>
+      )}
 
       <section className="box">
         <h2>Actions</h2>
@@ -155,7 +185,9 @@ export default function AdminUser() {
         )}
       </section>
 
-      <section className="box table-scroll" style={{ paddingBottom: 10 }}>
+      {u.private && <p className="notice">This is an admin account. Only the super admin can see its checks and policies.</p>}
+
+      {!u.private && <section className="box table-scroll" style={{ paddingBottom: 10 }}>
         <h2>Recent checks</h2>
         {u.recent_checks.length === 0 ? <p className="muted">No checks.</p> : (
           <table className="ledger">
@@ -172,7 +204,7 @@ export default function AdminUser() {
           </table>
         )}
         {u.checks > u.recent_checks.length && <p style={{ margin: "10px 0 0" }}><Link to={`/admin/checks?user_id=${id}`}>See all {u.checks} checks</Link></p>}
-      </section>
+      </section>}
     </div>
   );
 }

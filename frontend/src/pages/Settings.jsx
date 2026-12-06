@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, getSaveChecks, setSaveChecks } from "../api/client";
 import { useAuth } from "../lib/auth";
@@ -24,8 +24,63 @@ export function applyTheme(choice) {
   }
 }
 
+function AccountForms({ user, refresh }) {
+  const [name, setName] = useState(user.name || "");
+  const [pw, setPw] = useState({ current: "", next: "", again: "" });
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setName(user.name || ""), [user.name]);
+
+  async function saveName(e) {
+    e.preventDefault();
+    try {
+      await api.updateMe(name.trim());
+      await refresh();
+      toast("Name saved");
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  async function savePassword(e) {
+    e.preventDefault();
+    if (pw.next.length < 8) return toast("New password needs at least 8 characters");
+    if (pw.next !== pw.again) return toast("The new passwords don't match");
+    setBusy(true);
+    try {
+      const r = await api.changePassword(pw.current, pw.next);
+      setPw({ current: "", next: "", again: "" });
+      toast(r.signed_out_devices ? `Password changed. Signed out ${r.signed_out_devices} other device${r.signed_out_devices === 1 ? "" : "s"}.` : "Password changed");
+    } catch (err) {
+      toast(err.code === "BAD_CREDENTIALS" ? "Your current password is incorrect" : err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <form className="set-row" onSubmit={saveName}>
+        <div><div className="t">Full name</div><div className="h">Shown in the sidebar and to admins.</div></div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="input" style={{ width: 220, height: 36 }} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required aria-label="Full name" autoComplete="name" />
+          <button className="btn" type="submit">Save</button>
+        </div>
+      </form>
+      <form className="set-row" onSubmit={savePassword} style={{ alignItems: "flex-start" }}>
+        <div><div className="t">Password</div><div className="h">Changing it signs you out on your other devices (this one stays signed in).</div></div>
+        <div style={{ display: "grid", gap: 8, width: 220 }}>
+          <input className="input" type="password" style={{ height: 36 }} placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" aria-label="Current password" />
+          <input className="input" type="password" style={{ height: 36 }} placeholder="New password (8+)" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" aria-label="New password" required />
+          <input className="input" type="password" style={{ height: 36 }} placeholder="Repeat new password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" aria-label="Repeat new password" required />
+          <button className="btn" type="submit" disabled={busy}>Change password</button>
+        </div>
+      </form>
+    </>
+  );
+}
+
 export default function Settings({ health }) {
-  const { user, signOut } = useAuth();
+  const { user, signOut, refresh } = useAuth();
   const [theme, setTheme] = useState(readTheme);
   const [save, setSave] = useState(getSaveChecks);
   const registered = user?.kind === "registered";
@@ -63,9 +118,12 @@ export default function Settings({ health }) {
         <section className="box">
           <h2>Account</h2>
           {registered ? (
-            <div className="set-row" style={{ paddingTop: 0 }}>
-              <div><div className="t">{user.email}</div><div className="h">Your history, insights and policies sync with the extension.</div></div>
-              <button className="btn" type="button" onClick={async () => { await signOut(); toast("Signed out"); }}>Sign out</button>
+            <div className="rows">
+              <div className="set-row" style={{ paddingTop: 0 }}>
+                <div><div className="t">{user.email}</div><div className="h">Your history, insights and policies sync with the extension.</div></div>
+                <button className="btn" type="button" onClick={async () => { await signOut(); toast("Signed out"); }}>Sign out</button>
+              </div>
+              <AccountForms user={user} refresh={refresh} />
             </div>
           ) : (
             <div className="set-row" style={{ paddingTop: 0 }}>

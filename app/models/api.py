@@ -1,11 +1,33 @@
-from pydantic import BaseModel, Field
+import re
+
+from pydantic import BaseModel, Field, field_validator
+
+
+_NESTED_QUANTIFIER = re.compile(r"\([^)]*[+*][^)]*\)\s*[+*{]")
+
+
+def _safe_rules(rules: list[str] | None) -> list[str] | None:
+    """Policy rules run as regex on the server: cap their size and refuse patterns that can hang it (ReDoS)."""
+    if rules is None:
+        return None
+    for rule in rules:
+        if len(rule) > 200:
+            raise ValueError("Each rule can be at most 200 characters.")
+        if _NESTED_QUANTIFIER.search(rule):
+            raise ValueError("Rules can't repeat a group that already repeats, like (a+)+. Simplify the pattern.")
+    return rules
 
 
 class PolicyDefinition(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     category: str = Field(..., pattern="^(pii|medical|financial|custom)$")
-    rules: list[str] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list, max_length=50)
     action: str = Field(..., pattern="^(flag|block|warn)$")
+
+    @field_validator("rules")
+    @classmethod
+    def _rules_ok(cls, v):
+        return _safe_rules(v)
 
 
 class PolicyResult(BaseModel):
@@ -32,6 +54,11 @@ class PolicyCreate(BaseModel):
     action: str = Field(..., pattern="^(flag|block|warn)$")
     enabled: bool = True
 
+    @field_validator("rules")
+    @classmethod
+    def _rules_ok(cls, v):
+        return _safe_rules(v)
+
 
 class PolicyUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
@@ -39,6 +66,11 @@ class PolicyUpdate(BaseModel):
     rules: list[str] | None = Field(default=None, max_length=50)
     action: str | None = Field(default=None, pattern="^(flag|block|warn)$")
     enabled: bool | None = None
+
+    @field_validator("rules")
+    @classmethod
+    def _rules_ok(cls, v):
+        return _safe_rules(v)
 
 
 class PromptOptimizeRequest(BaseModel):
