@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import QuestionTitle from "../../components/QuestionTitle";
 import { confirm } from "../../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Search, Trash2 } from "lucide-react";
@@ -113,7 +114,7 @@ export function AdminCheck() {
           navigate("/admin/checks");
         }}><Trash2 aria-hidden="true" /> Delete</button>
       </div>
-      <h1 className="title">{t.prompt}</h1>
+      <QuestionTitle>{t.prompt}</QuestionTitle>
       <ResultView result={t.result} response={t.response} source={t.source} platform={t.platform} />
     </div>
   );

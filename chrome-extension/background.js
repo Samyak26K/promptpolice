@@ -225,11 +225,12 @@ async function localSignOut() {
   policyCache.at = 0;
 }
 
-let policyCache = { at: 0, items: [] };
+let policyCache = { at: 0, items: [], builtin: null };
 async function serverPolicies(force = false) {
   if (!force && Date.now() - policyCache.at < 5 * 60 * 1000) return policyCache.items;
   try {
-    policyCache = { at: Date.now(), items: (await api.policies()).filter((p) => p.enabled) };
+    const [items, builtin] = await Promise.all([api.policies(), api.builtinRules().catch(() => null)]);
+    policyCache = { at: Date.now(), items: items.filter((p) => p.enabled), builtin: builtin?.groups || policyCache.builtin };
   } catch {
     /* keep old cache */
   }
@@ -313,7 +314,8 @@ const handlers = {
   },
 
   async VERIL_GUARD_POLICIES() {
-    return { ok: true, policies: await serverPolicies() };
+    // builtin = the account's adjusted built-in rules (null = server unreachable: content script uses its defaults)
+    return { ok: true, policies: await serverPolicies(), builtin: policyCache.builtin };
   },
 
   async VERIL_OPTIMIZE_PROMPT(msg) {

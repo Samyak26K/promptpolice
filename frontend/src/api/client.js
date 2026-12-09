@@ -130,6 +130,9 @@ export const api = {
   createPolicy: (p) => request("/api/v1/policies", { method: "POST", body: p }),
   updatePolicy: (id, p) => request(`/api/v1/policies/${encodeURIComponent(id)}`, { method: "PATCH", body: p }),
   deletePolicy: (id) => request(`/api/v1/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  builtinRules: () => request("/api/v1/builtin-rules"),
+  saveBuiltinRules: (s) => request("/api/v1/builtin-rules", { method: "PUT", body: s }),
+  resetBuiltinRules: () => request("/api/v1/builtin-rules", { method: "DELETE" }),
 
   me: () => request("/api/v1/auth/me"),
   register: (name, email, password) => request("/api/v1/auth/register", { method: "POST", body: { name, email, password, label: "dashboard" } }),

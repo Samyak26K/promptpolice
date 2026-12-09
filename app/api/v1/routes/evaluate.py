@@ -3,6 +3,7 @@ import logging
 
 from fastapi import APIRouter, Depends, Request
 
+from app.services import builtin_rules
 from app.auth.deps import CurrentUser, current_user
 from app.auth.limits import check_daily_limit
 
@@ -42,11 +43,24 @@ async def evaluate(
         except Exception:  # noqa: BLE001 - storage problems must never block an evaluation
             logger.exception("policies.load_failed")
 
+    # The user's adjustments to the built-in rules: words they added become policies, and personal
+    # data they switched off doesn't raise the risk.
+    extra: dict = {}
+    try:
+        saved_builtin = await asyncio.to_thread(repository.get_builtin_rules, user.id)
+        policies += [PolicyDefinition(**p) for p in builtin_rules.extra_policies(saved_builtin)]
+        ignore = builtin_rules.pii_ignored(saved_builtin)
+        if ignore:
+            extra["pii_ignore"] = ignore
+    except Exception:  # noqa: BLE001
+        logger.exception("builtin_rules.load_failed")
+
     result = await pipeline.evaluate(
         prompt=payload.prompt,
         response=payload.response,
         request_id=request.state.request_id,
         policies=policies,
+        **extra,
     )
     if isinstance(result, dict):  # test doubles may return plain dicts
         result = EvaluateResponse.model_validate(result)

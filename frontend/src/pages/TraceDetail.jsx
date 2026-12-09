@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import QuestionTitle from "../components/QuestionTitle";
 import { confirm } from "../lib/dialog";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Trash2 } from "lucide-react";
@@ -52,7 +53,7 @@ export default function TraceDetail() {
         {!trace && !error && <div className="skeleton" style={{ height: 320 }} aria-hidden="true" />}
         {trace && (
           <>
-            <h1 className="title">{trace.prompt}</h1>
+            <QuestionTitle>{trace.prompt}</QuestionTitle>
             <ResultView result={trace.result} response={trace.response} source={trace.source} platform={trace.platform} />
             <p className="hint">Personal data in this check was masked when it was saved.</p>
           </>

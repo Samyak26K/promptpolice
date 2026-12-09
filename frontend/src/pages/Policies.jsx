@@ -3,6 +3,7 @@ import { confirm } from "../lib/dialog";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { admin, api } from "../api/client";
 import { toast } from "../lib/toast";
+import BuiltInRules from "../components/BuiltInRules";
 
 const CATEGORY = { pii: "Personal data", medical: "Medical", financial: "Financial", custom: "Custom" };
 const ACTION = {
@@ -10,14 +11,6 @@ const ACTION = {
   warn: "Warn: mark the answer at least medium risk",
   flag: "Flag: only record the match",
 };
-// Always on, can't be turned off. Same rules as BUILTIN_GUARD_RULES in chrome-extension/content/ui.js
-// (typing guard) and the server's personal-data check on every answer.
-const BUILT_IN = [
-  { name: "Personal data", action: "block", desc: "Typing guard blocks sending · answers with personal data are marked risky",
-    rules: ["email addresses", "phone numbers", "card numbers", "Aadhaar", "PAN", "SSN"] },
-  { name: "Secrets", action: "block", desc: "Typing guard blocks sending", rules: ["passwords", "API keys", "tokens", "private keys"] },
-  { name: "Medical details", action: "warn", desc: "Typing guard warns, you can still send", rules: ["patient", "diagnosis", "prescription", "medical record", "PHI"] },
-];
 
 const BLANK = { name: "", category: "custom", rules: "", action: "warn" };
 
@@ -127,22 +120,7 @@ export default function Policies({ mode = "user" }) {
         )}
 
         {!isGlobal && (
-          <section className="box" style={{ paddingTop: 12, paddingBottom: 8 }}>
-            <h2 className="box-h" style={{ margin: "6px 0 4px" }}>Built in <span className="count">{BUILT_IN.length}</span></h2>
-            <p className="muted" style={{ margin: "0 0 4px", fontSize: 13 }}>Always on, for everyone. They protect you in the extension while you type, and in every check here.</p>
-            <div className="rows fade-in">
-              {BUILT_IN.map((p) => (
-                <div key={p.name} className="policy">
-                  <span className="tag" title="Built into VeriL, always on" style={{ marginTop: 2 }}>Built in</span>
-                  <div className="grow">
-                    <h3>{p.name}</h3>
-                    <p className="desc"><span className={`tag ${p.action}`}>{p.action === "block" ? "Block" : "Warn"}</span> · {p.desc}</p>
-                    <div className="rules">{p.rules.map((r) => <code key={r}>{r}</code>)}</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          <BuiltInRules />
         )}
 
         {items === null ? (

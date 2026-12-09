@@ -63,6 +63,7 @@ class EvaluationPipeline:
         response: str,
         request_id: str,
         policies: list[PolicyDefinition] | None = None,
+        pii_ignore: set[str] | None = None,
     ) -> EvaluateResponse:
         start = time.perf_counter()
         prompt = " ".join(prompt.split())
@@ -83,11 +84,16 @@ class EvaluationPipeline:
         jailbreak = JailbreakDetector().detect(prompt, response)
         policy_results = evaluate_policies(prompt, response, policies)
 
+        # Personal data the user switched off in the built-in rules doesn't raise the risk
+        # (it is still found, reported and masked before saving).
+        risk_pii = [c for c in pii.categories if c not in (pii_ignore or set())]
+        risk_pii_count = pii.count if len(risk_pii) == len(pii.categories) else sum(
+            len(self.pii_detector.PATTERNS[c].findall(response)) for c in risk_pii)
         metrics = compute_metrics(
             verdicts,
             toxicity=analysis.toxicity,
-            pii_categories=pii.categories,
-            pii_count=pii.count,
+            pii_categories=risk_pii,
+            pii_count=risk_pii_count,
             relevance=analysis.relevance,
             policy_actions=[r.action for r in policy_results if r.detected],
         )

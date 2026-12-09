@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import func, or_, select
 
 from app.db.database import session_scope
-from app.db.models import Policy, Trace, TraceClaim
+from app.db.models import Policy, Trace, TraceClaim, User
 from app.models.api import EvaluateResponse
 from app.services.detectors.pii_detector import PIIDetector
 
@@ -328,3 +328,18 @@ def _avg(values) -> float | None:
 def _as_utc(dt: datetime) -> datetime:
     # SQLite returns naive datetimes; treat them as UTC.
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+# ------------------------------------------------------- built-in rule adjustments
+def get_builtin_rules(user_id: str) -> dict:
+    """This user's adjustments to the built-in rules ({} = all defaults)."""
+    with session_scope() as s:
+        user = s.get(User, user_id)
+        return dict(user.builtin_rules or {}) if user else {}
+
+
+def set_builtin_rules(user_id: str, value: dict) -> None:
+    with session_scope() as s:
+        user = s.get(User, user_id)
+        if user is not None:
+            user.builtin_rules = value or None

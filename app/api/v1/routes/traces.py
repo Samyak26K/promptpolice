@@ -8,6 +8,7 @@ from app.auth.deps import CurrentUser, current_user
 
 from app.db import repository
 from app.models.api import PolicyCreate, PolicyUpdate
+from app.services import builtin_rules
 
 router = APIRouter()
 
@@ -77,3 +78,29 @@ async def update_policy(policy_id: str, payload: PolicyUpdate, user: CurrentUser
 async def delete_policy(policy_id: str, user: CurrentUser = Depends(current_user)):
     if not await asyncio.to_thread(repository.delete_policy, user.id, policy_id):
         raise HTTPException(status_code=404, detail="Policy not found")
+
+
+# ------------------------------------------------------- built-in rules (adjustable)
+@router.get("/builtin-rules")
+async def get_builtin_rules(user: CurrentUser = Depends(current_user)):
+    """Personal data / Secrets / Medical details with this user's adjustments (dashboard + extension)."""
+    saved = await asyncio.to_thread(repository.get_builtin_rules, user.id)
+    return {"groups": builtin_rules.effective(saved)}
+
+
+@router.put("/builtin-rules")
+async def put_builtin_rules(payload: dict, user: CurrentUser = Depends(current_user)):
+    """Save adjustments: {"personal": {"enabled", "action", "off": [item ids], "extra": [words]}, ...}."""
+    try:
+        cleaned = builtin_rules.clean(payload)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    await asyncio.to_thread(repository.set_builtin_rules, user.id, cleaned)
+    return {"groups": builtin_rules.effective(cleaned)}
+
+
+@router.delete("/builtin-rules")
+async def reset_builtin_rules(user: CurrentUser = Depends(current_user)):
+    """Reset to default."""
+    await asyncio.to_thread(repository.set_builtin_rules, user.id, {})
+    return {"groups": builtin_rules.effective({})}

@@ -219,13 +219,26 @@ let guardBlocked = false;
 let guardTimer = null;
 let guardPreview = "";
 
+let guardBuiltin = BUILTIN_GUARD_RULES; // replaced by the account's adjusted rules (dashboard → Policies → Built in)
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 async function loadGuardPolicies() {
   const res = await sendMessage({ type: "VERIL_GUARD_POLICIES" });
   guardServerPolicies = res?.ok ? res.policies.map((p) => ({ name: p.name, rules: p.rules, action: p.action })) : [];
+  if (res?.ok && Array.isArray(res.builtin)) {
+    guardBuiltin = res.builtin
+      .filter((g) => g.enabled && g.action !== "flag")
+      .map((g) => ({
+        name: g.name,
+        builtin: true,
+        action: g.action,
+        rules: [...g.items.filter((i) => i.enabled).map((i) => i.pattern), ...g.extra.map(escapeRe)],
+      }));
+  }
 }
 // Each built-in rule is evaluated on its own so every kind of data found is listed (an email AND a card, not just one).
 const guardPolicies = () => [
-  ...BUILTIN_GUARD_RULES.flatMap((p) => p.rules.map((r) => ({ name: p.name, rules: [r], action: p.action }))),
+  ...guardBuiltin.flatMap((p) => p.rules.map((r) => ({ name: p.name, rules: [r], action: p.action }))),
   ...guardServerPolicies,
 ];
 
@@ -340,7 +353,7 @@ function evaluateGuard() {
         kind: guardLabel({ ...e, piiType: kindType }),
         masked: (value && maskSensitiveValue(value, kindType)) || e.maskedValue || "",
         confidence: e.confidence,
-        builtin: BUILTIN_GUARD_RULES.some((b) => b.name === e.name),
+        builtin: guardBuiltin.some((b) => b.name === e.name),
       };
     })
     // one row per matched value (a card number also matches the 12-digit pattern)

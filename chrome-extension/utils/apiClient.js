@@ -94,6 +94,7 @@ export const api = {
   optimize: (prompt, timeoutMs = 12000) => request("/api/v1/prompt/optimize", { method: "POST", body: { prompt }, timeoutMs }),
   traces: (query) => request("/api/v1/traces", { query }),
   policies: () => request("/api/v1/policies"),
+  builtinRules: () => request("/api/v1/builtin-rules"),
   me: () => request("/api/v1/auth/me"),
   linkCode: () => request("/api/v1/auth/link-code", { method: "POST" }),
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "extension" } }),

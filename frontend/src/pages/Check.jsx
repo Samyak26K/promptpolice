@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import QuestionTitle from "../components/QuestionTitle";
 import { api } from "../api/client";
 import ResultView from "../components/ResultView";
 import { copyText, reportText } from "../lib/report";
@@ -191,7 +192,7 @@ export default function Check() {
 
         {loading && (
           <>
-            <h1 className="title" style={{ fontSize: 28 }}>{prompt}</h1>
+            <QuestionTitle style={{ fontSize: 28 }}>{prompt}</QuestionTitle>
             <section className="box">
               <ol className="steps" aria-live="polite">
                 {STEPS.map((s, i) => {
@@ -208,7 +209,7 @@ export default function Check() {
 
         {result && checked && (
           <>
-            <h1 className="title">{checked.prompt}</h1>
+            <QuestionTitle>{checked.prompt}</QuestionTitle>
             <ResultView result={result} prompt="" response={checked.response} source={checked.source} />
           </>
         )}

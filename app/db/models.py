@@ -117,6 +117,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(12), default="user")             # user | admin | superadmin
     suspended: Mapped[bool] = mapped_column(Boolean, default=False)
     daily_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)   # None = the service default
+    builtin_rules: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # adjustments to built-in rules (app/services/builtin_rules.py)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

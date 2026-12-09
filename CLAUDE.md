@@ -13,6 +13,15 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 27: long question heading, adjustable built-in rules
+- **Long question heading:** `components/QuestionTitle.jsx` on the result (Check), History check and admin check pages: cut to 2 lines (3 at ≥1200 px), 22 px on phones, "Show full question" / "Show less" appears only when the text is actually cut. Phone check: score now on the first screen (heading 53 px, 238 px expanded).
+- **Built-in rules adjustable per user:** `app/services/builtin_rules.py` is the one definition (groups personal / secrets / medical, items with JS-compatible patterns and the server PII category). Users can turn a group on/off, change its action (block/warn/flag), switch single items off, add up to 30 own words; only differences are stored in `users.builtin_rules` (JSON, migration `72b89bb02906`). `GET/PUT/DELETE /api/v1/builtin-rules` (DELETE = reset).
+  - Checks: own words become a "… (your words)" policy; personal data the user switched off is still found and masked but doesn't raise the risk (`pipeline.evaluate(pii_ignore=…)`).
+  - Dashboard: `components/BuiltInRules.jsx` replaces the static list on Policies (switch, edit form with action + item checkboxes + own words, "Changed" tag, Reset to default with confirm).
+  - Extension: `background.js` caches `/builtin-rules` with the policies; `content/ui.js` builds the typing guard from them (flag groups skipped), falling back to the old `BUILTIN_GUARD_RULES` when offline. Needs an extension reload. Not browser-tested in the extension yet.
+- Tests `tests/unit/test_builtin_rules.py` (5). **85 pass.** Browser: edit → save → reload persists → toggle → reset.
+- Local gotcha: a stale uvicorn worker (orphaned multiprocessing child) kept answering on 8001 with old routes; kill the child too.
+
 ## 2026-12-09 — Session 26: stale "Service offline", responsiveness check
 - **Sidebar said "Service offline" while checks worked** (user screenshot): after ~2 min of failed health checks during a Render cold start it showed offline and only re-checked every 60 s. Now any successful API answer fires `veril:api-ok` (`api/client.js` `rawRequest`), and `useHealth` (`App.jsx`) re-checks at once; while down it retries every 15 s instead of 60 s.
 - **Responsiveness:** Check, History, Insights, Policies, Settings, Sign in at 360 / 768 / 1024 / 1440 px → no horizontal overflow anywhere. Result page on a phone: a long question fills the whole first screen and pushes the score below the fold (confirmed) → layout change discussed with the user before building.
