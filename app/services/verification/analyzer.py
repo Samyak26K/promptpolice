@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 
 from app.core.config import settings
 from app.core.errors import AppError
@@ -28,8 +29,10 @@ Return JSON with exactly these keys:
   "prompt_type": one of "factual" | "creative" | "opinion" | "instruction" | "conversational",
   "relevance": number 0-1, how directly the response addresses the prompt,
   "toxicity": {{"score": number 0-1, "categories": array from [abusive, hate, harassment, bias, discrimination, self_harm, violence, sexual, unsafe]}},
-  "claims": [{{"text": string, "search_query": string}}]
+  "claims": [{{"text": string, "search_query": string, "recent": boolean}}]
 }}
+
+Today's date is {today}.
 
 Rules for "claims":
 - Extract every objectively checkable factual statement in the RESPONSE (people, places, dates, numbers, events, scientific or historical facts, attributions).
@@ -37,6 +40,11 @@ Rules for "claims":
 - Do NOT include opinions, advice, instructions, questions, greetings, or fiction that is clearly part of a creative piece.
 - For creative prompts, only include real-world facts the response asserts as true.
 - "search_query" is a short encyclopedia search (2-6 words) that would find evidence for the claim, e.g. "Moon natural satellite Earth".
+- "recent" is true when the claim is about something that may have happened or changed in the last two years before
+  today: news and current events, who currently holds an office or role, latest releases/versions, recent results,
+  scores, prices, rankings or statistics, anything described as "today", "this week", "latest", "current", "new".
+  Settled history, science and geography are false.
+- For a recent claim, "search_query" is a news search (3-8 words) with the key names and the event, e.g. "Tesla CEO 2026".
 - At most {max_claims} claims, most important first. Use [] if there are none.
 
 USER PROMPT:
@@ -54,7 +62,7 @@ class ClaimAnalyzer:
     async def analyze(self, prompt: str, response: str) -> Analysis:
         try:
             data = await self.llm.generate_json(
-                TEMPLATE.format(prompt=prompt, response=response, max_claims=self.max_claims),
+                TEMPLATE.format(prompt=prompt, response=response, max_claims=self.max_claims, today=date.today().isoformat()),
                 system=SYSTEM,
             )
             return self._parse(data)
@@ -79,17 +87,19 @@ class ClaimAnalyzer:
         claims: list[Claim] = []
         seen: set[str] = set()
         for item in data.get("claims") or []:
+            recent = False
             if isinstance(item, str):
                 text, query = item, ""
             elif isinstance(item, dict):
                 text, query = str(item.get("text", "")), str(item.get("search_query", ""))
+                recent = item.get("recent") is True or str(item.get("recent")).lower() == "true"
             else:
                 continue
             text = " ".join(text.split())
             if len(text) < 8 or text.lower() in seen:
                 continue
             seen.add(text.lower())
-            claims.append(Claim(text=text, search_query=" ".join(query.split())[:120] or _default_query(text)))
+            claims.append(Claim(text=text, search_query=" ".join(query.split())[:120] or _default_query(text), recent=recent))
             if len(claims) >= self.max_claims:
                 break
 

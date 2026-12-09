@@ -1,5 +1,8 @@
 export const VERDICT_LABEL = { supported: "Correct", contradicted: "Wrong", unclear: "Couldn't verify" };
 export const VERDICT_TONE = { supported: "green", contradicted: "red", unclear: "amber" };
+/** Label/tone for one claim: recent claims no current source settled say so instead of "Couldn't verify". */
+export const claimLabel = (c) => (c.too_recent ? "Too recent to check" : VERDICT_LABEL[c.verdict]);
+export const claimTone = (c) => (c.too_recent ? "" : VERDICT_TONE[c.verdict]);
 export const RISK_LABEL = { low: "Low risk", medium: "Medium risk", high: "High risk" };
 export const SOURCE_LABEL = {
   wikipedia: "Wikipedia",
@@ -51,8 +54,13 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** One plain sentence that answers "can I trust this answer?" */
 export function headline(rel) {
   if (!rel) return "Check complete.";
+  const recent = rel.too_recent ? ` ${plural(rel.too_recent, "claim")} too recent to check.` : "";
+  return (mainHeadline(rel) + recent).trim();
+}
+
+function mainHeadline(rel) {
   const n = rel.claims_checked;
-  if (!n) return "No factual claims to check.";
+  if (!n) return rel.too_recent ? "" : "No factual claims to check.";
   if (rel.contradicted) {
     if (rel.contradicted === n) return n === 1 ? "The claim is wrong." : `All ${n} claims are wrong.`;
     return `${rel.contradicted} of ${plural(n, "claim")} ${rel.contradicted === 1 ? "is" : "are"} wrong.`;

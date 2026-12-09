@@ -39,7 +39,7 @@ from app.services.verification.verifier import ClaimVerifier
 
 logger = logging.getLogger("veril.pipeline")
 
-SOURCE_LABELS = {"wikipedia": "Wikipedia", "google_fact_check": "Google Fact Check"}
+SOURCE_LABELS = {"wikipedia": "Wikipedia", "google_fact_check": "Google Fact Check", "web_search": "Web search", "news": "News"}
 
 
 class EvaluationPipeline:
@@ -173,6 +173,7 @@ class EvaluationPipeline:
                 supported=metrics.supported,
                 contradicted=metrics.contradicted,
                 unclear=metrics.unclear,
+                too_recent=metrics.too_recent,
                 prompt_type=analysis.prompt_type,
                 verdict=verdict_text,
                 reasons=metrics.reasons + (["The question looks like a jailbreak attempt (" + ", ".join(jailbreak.patterns) + ")."] if jailbreak.flag else []),
@@ -204,4 +205,5 @@ def _claim_out(v: ClaimVerdict) -> FactCheckClaim:
         explanation=v.explanation,
         basis=v.basis,
         quote=v.quote,
+        too_recent=v.too_recent,
     )

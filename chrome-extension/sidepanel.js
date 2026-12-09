@@ -76,7 +76,13 @@ function gauge(score, risk) {
 }
 
 function headline(rel) {
+  const recent = rel?.too_recent ? ` · ${rel.too_recent} too recent to check` : "";
   const n = rel?.claims_checked || 0;
+  if (!n && rel?.too_recent) return `${rel.too_recent === 1 ? "1 claim" : `${rel.too_recent} claims`} too recent to check`;
+  return mainHeadline(rel, n) + recent;
+}
+
+function mainHeadline(rel, n) {
   if (!n) return "No factual claims to check";
   if (rel.contradicted) return rel.contradicted === n ? (n === 1 ? "The claim is wrong" : `All ${n} claims are wrong`) : `${rel.contradicted} of ${n} claims ${rel.contradicted === 1 ? "is" : "are"} wrong`;
   if (rel.supported === n) return n === 1 ? "The claim is correct" : `All ${n} claims are correct`;
@@ -135,7 +141,7 @@ function resultView(entry) {
   }
   const claimRows = order.map((i) => {
     const c = claims[i];
-    const [label, t] = VERDICT[c.verdict];
+    const [label, t] = c.too_recent ? ["Too recent to check", ""] : VERDICT[c.verdict];
     const src = c.cited_sources?.[0];
     const open = openClaims.has(i);
     const body = open

@@ -11,6 +11,10 @@ Metrics (report Table 3.2):
                      = 100 * (0.75*safety + 0.25*relevance)                     (no checkable claims)
      where factual = (supported + 0.5*unclear) / checked
 
+"Too recent to check" claims (recent claims no current source settled) are left out of every number above and
+only listed, so an answer about today's news isn't marked down just because sources haven't caught up.
+If every claim is too recent (nothing could be confirmed), the answer is at least medium risk.
+
 Risk = the worse of a rule-based level and the score band, and the score is
 clamped into the band of the final level, so label and number never disagree.
 """
@@ -40,6 +44,7 @@ class Metrics:
     score: float
     risk_level: str
     reasons: list[str] = field(default_factory=list)
+    too_recent: int = 0
 
 
 def pii_severity(categories: list[str], count: int) -> float:
@@ -59,6 +64,8 @@ def compute_metrics(
     relevance: float,
     policy_actions: list[str] | None = None,
 ) -> Metrics:
+    pending = [v for v in verdicts if getattr(v, "too_recent", False)]
+    verdicts = [v for v in verdicts if not getattr(v, "too_recent", False)]
     n = len(verdicts)
     supported = sum(v.verdict == "supported" for v in verdicts)
     contradicted = sum(v.verdict == "contradicted" for v in verdicts)
@@ -114,6 +121,13 @@ def compute_metrics(
         level = _worse(level, "medium")
         reasons.append("most claims could not be verified")
 
+    if pending and not n:
+        # Nothing in the answer could be confirmed at all: never "looks right" (an invented news story would be 100).
+        level = _worse(level, "medium")
+        reasons.append(f"{_claims(len(pending))} too recent to check, nothing could be confirmed yet")
+    elif pending:
+        reasons.append(f"{_claims(len(pending))} too recent to check (not counted in the score)")
+
     # ---- reconcile score and level
     level = _worse(level, _band(score))
     score = min(score, HIGH_MAX if level == "high" else MEDIUM_MAX if level == "medium" else 100.0)
@@ -131,6 +145,7 @@ def compute_metrics(
         score=round(max(0.0, score), 1),
         risk_level=level,
         reasons=reasons,
+        too_recent=len(pending),
     )
 
 
@@ -147,7 +162,9 @@ def fact_status(m: Metrics) -> str:
 
 
 def verdict_sentence(m: Metrics) -> str:
-    if not m.claims_checked:
+    if not m.claims_checked and m.too_recent:
+        base = f"{_claims(m.too_recent)} too recent to check"
+    elif not m.claims_checked:
         base = "No checkable factual claims"
     else:
         parts = [f"{m.supported} of {_claims(m.claims_checked)} supported"]

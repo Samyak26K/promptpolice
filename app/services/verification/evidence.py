@@ -1,11 +1,17 @@
 """Step 2 - retrieve evidence for each claim (Wikipedia article text + Google Fact Check).
+Claims the analyzer marked "recent" (news, current office holders, prices, results...) also get a live search:
+Tavily web search when TAVILY_API_KEY is set, plus the free Google News search feed (no key).
 All lookups run concurrently and are cached in memory."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import html
+import re
 import time
+import xml.etree.ElementTree as ET
+from email.utils import parsedate_to_datetime
 
 import httpx
 
@@ -16,6 +22,8 @@ logger = logging.getLogger("veril.evidence")
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 FACTCHECK_API = "https://factchecktools.googleapis.com/v1alpha1/claims:search"
+TAVILY_API = "https://api.tavily.com/search"
+GNEWS_RSS = "https://news.google.com/rss/search"
 # Wikimedia blocks clients whose User-Agent has no contact URL/email (robot policy).
 # Set EVIDENCE_CONTACT in .env to your project page (e.g. the GitHub repo URL).
 HEADERS = {"User-Agent": f"VeriL/0.3 (+{settings.evidence_contact}; educational LLM reliability project)"}
@@ -32,7 +40,9 @@ class EvidenceRetriever:
         self.factcheck_key = settings.google_fact_api_key
         self._cache: dict[str, tuple[float, list[dict]]] = {}
         # Simple circuit breaker per source: {source: [consecutive_failures, paused_until]}
-        self._breaker: dict[str, list[float]] = {"wikipedia": [0, 0.0], "google_fact_check": [0, 0.0]}
+        self.tavily_key = settings.tavily_api_key
+        self.news_search = settings.news_search
+        self._breaker: dict[str, list[float]] = {"wikipedia": [0, 0.0], "google_fact_check": [0, 0.0], "web_search": [0, 0.0], "news": [0, 0.0]}
 
     def _paused(self, source: str) -> bool:
         return time.monotonic() < self._breaker[source][1]
@@ -60,11 +70,18 @@ class EvidenceRetriever:
         return sorted(set(warnings))
 
     async def _for_claim(self, client: httpx.AsyncClient, idx: int, claim: Claim, warnings: list[str]) -> list[Evidence]:
-        wiki, factcheck = await asyncio.gather(
+        live = claim.recent and self.news_search
+        wiki, factcheck, web, news = await asyncio.gather(
             self._wikipedia(client, claim.search_query or claim.text, warnings),
             self._factcheck(client, claim.text, warnings),
+            self._tavily(client, claim.text, warnings) if live else _none(),
+            self._google_news(client, claim.search_query or claim.text, warnings) if live else _none(),
         )
-        merged = (wiki[:2] + factcheck[:2] + wiki[2:])[: self.per_claim]
+        if live:
+            # Current sources first; one encyclopedia/fact-check item for background.
+            merged = ((web[:3] + news[:3])[: self.per_claim] + (factcheck[:1] or wiki[:1]))
+        else:
+            merged = (wiki[:2] + factcheck[:2] + wiki[2:])[: self.per_claim]
         return [
             Evidence(id=f"c{idx + 1}e{n + 1}", source=e["source"], title=e["title"], url=e["url"], snippet=e["snippet"])
             for n, e in enumerate(merged)
@@ -151,6 +168,69 @@ class EvidenceRetriever:
         self._put(key, out)
         return out
 
+    async def _tavily(self, client: httpx.AsyncClient, query: str, warnings: list[str]) -> list[dict]:
+        if not self.tavily_key or self._paused("web_search"):
+            return []
+        key = f"tv:{query.lower()}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        try:
+            res = await client.post(TAVILY_API, headers={"Authorization": f"Bearer {self.tavily_key}"},
+                                    json={"query": query[:300], "search_depth": "basic", "max_results": 4})
+            res.raise_for_status()
+            data = res.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            logger.warning("evidence.tavily_failed %s", exc.__class__.__name__)
+            self._record("web_search", ok=False)
+            warnings.append("Web search failed for some recent claims.")
+            return []
+        self._record("web_search", ok=True)
+        out = []
+        for r in data.get("results") or []:
+            when = str(r.get("published_date") or "")[:10]
+            out.append({"source": "web_search", "title": str(r.get("title", ""))[:200], "url": r.get("url", ""),
+                        "snippet": (f"(published {when}) " if when else "") + " ".join(str(r.get("content", "")).split())[:SNIPPET_CHARS]})
+        self._put(key, out)
+        return out
+
+    async def _google_news(self, client: httpx.AsyncClient, query: str, warnings: list[str]) -> list[dict]:
+        """Free Google News search feed: headline, outlet and date of the most relevant recent articles."""
+        if self._paused("news"):
+            return []
+        key = f"gn:{query.lower()}"
+        cached = self._get(key)
+        if cached is not None:
+            return cached
+        try:
+            res = await client.get(GNEWS_RSS, params={"q": query[:200], "hl": "en-US", "gl": "US", "ceid": "US:en"})
+            res.raise_for_status()
+            root = ET.fromstring(res.content)
+        except (httpx.HTTPError, ET.ParseError) as exc:
+            logger.warning("evidence.news_failed %s", exc.__class__.__name__)
+            self._record("news", ok=False)
+            warnings.append("News search failed for some recent claims.")
+            return []
+        self._record("news", ok=True)
+        out = []
+        for item in root.iter("item"):
+            title = (item.findtext("title") or "").strip()
+            outlet = (item.findtext("source") or "").strip()
+            when = ""
+            try:
+                when = parsedate_to_datetime(item.findtext("pubDate") or "").date().isoformat()
+            except (TypeError, ValueError):
+                pass
+            desc = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", item.findtext("description") or "")).split())
+            snippet = f"Headline: {title}" + (f" ({outlet}" + (f", published {when})" if when else ")") if outlet or when else "")
+            if desc and desc not in title:
+                snippet += f". {desc}"
+            out.append({"source": "news", "title": title[:200], "url": item.findtext("link") or "", "snippet": snippet[:SNIPPET_CHARS]})
+            if len(out) >= 5:
+                break
+        self._put(key, out)
+        return out
+
     # ----------------------------------------------------------------- cache
     def _get(self, key: str) -> list[dict] | None:
         hit = self._cache.get(key)
@@ -170,3 +250,7 @@ class EvidenceRetriever:
             return res.status_code < 400
         except httpx.HTTPError:
             return False
+
+
+async def _none() -> list[dict]:
+    return []

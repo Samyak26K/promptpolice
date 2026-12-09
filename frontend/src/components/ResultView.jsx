@@ -6,8 +6,8 @@ import {
   FROM_LABEL,
   PLATFORM_LABEL,
   SOURCE_LABEL,
-  VERDICT_LABEL,
-  VERDICT_TONE,
+  claimLabel,
+  claimTone,
   headline,
   hostOf,
   pct,
@@ -54,7 +54,7 @@ function Claim({ c, n, open, onToggle, hot, setHot }) {
         <svg className="chev" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5l10 7-10 7z" /></svg>
         <span className="n">{n}</span>
         <span className="txt">{sentenceCase(c.claim)}</span>
-        <span className={`tag ${VERDICT_TONE[c.verdict]}`}>{VERDICT_LABEL[c.verdict]}</span>
+        <span className={`tag ${claimTone(c)}`} title={c.too_recent ? "About recent events no current source confirmed yet. Not counted in the score." : undefined}>{claimLabel(c)}</span>
       </button>
       {open && (
         <div className="claim-body">
@@ -230,6 +230,9 @@ export default function ResultView({ result, prompt, response, source, platform 
             <p className="legend">
               <span><i style={{ background: "var(--green-bg)", color: "var(--green)" }}>green</i> correct</span>
               <span><i style={{ background: "var(--amber-bg)", color: "var(--amber)" }}>yellow</i> couldn't verify</span>
+              {claims.some((c) => c.too_recent) && (
+                <span><i style={{ background: "var(--active)", color: "var(--ink-2)", borderBottom: "1px dashed var(--muted)" }}>grey</i> too recent to check</span>
+              )}
               <span><i style={{ background: "var(--red-bg)", color: "var(--red)", textDecoration: "line-through" }}>red</i> wrong</span>
             </p>
           )}

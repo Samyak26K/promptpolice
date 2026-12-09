@@ -185,7 +185,7 @@ export default function Settings({ health }) {
               <dt>Last check</dt>
               <dd>{last ? (last.ok ? `Succeeded with ${last.model}` : "The AI model was busy; a backup is used") : "None since the service started"}</dd>
               <dt>Evidence sources</dt>
-              <dd>{health.google_fact_check === "configured" ? "Wikipedia and Google Fact Check" : "Wikipedia"}</dd>
+              <dd>{health.google_fact_check === "configured" ? "Wikipedia, Google Fact Check, news" : "Wikipedia, news"}</dd>
             </dl>
           )}
         </section>

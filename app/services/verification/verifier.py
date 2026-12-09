@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import date
 
 from app.core.errors import AppError
 from app.services.llm_client import LLM_ERROR_CODES, LLMClient
@@ -16,7 +17,7 @@ SYSTEM = (
     "falling back to well-established general knowledge only when the evidence is silent. Return strict JSON."
 )
 
-TEMPLATE = """Verify each claim. Evidence items are labelled with ids.
+TEMPLATE = """Today's date is {today}. Verify each claim. Evidence items are labelled with ids.
 
 Return JSON: {{"results": [{{"claim_id": number, "verdict": "supported" | "contradicted" | "unverifiable",
   "confidence": number 0-1, "basis": "evidence" | "model_knowledge",
@@ -34,6 +35,9 @@ Rules:
 - Exact facts (dates, years, names, counts, places) are still "contradicted" when they differ at all.
 - Evidence about a different subject that merely shares a name is irrelevant - ignore it.
 - A fact-check review only counts if it reviews the same claim.
+- Claims marked (RECENT) are about news or things that change. Judge them on the dated news / web evidence. Your own
+  knowledge and encyclopedia text may be out of date for them: if only those disagree and no current source does,
+  use "unverifiable", never "contradicted". News headlines that clearly report the claimed fact count as support.
 - Use basis "model_knowledge" when the decision did not come from the evidence; keep its confidence at most 0.8.
 - confidence = how sure you are of the verdict.
 - Return one result per claim, in order.
@@ -52,7 +56,7 @@ class ClaimVerifier:
         if not claims:
             return [], []
         try:
-            data = await self.llm.generate_json(TEMPLATE.format(blocks=self._blocks(claims)), system=SYSTEM)
+            data = await self.llm.generate_json(TEMPLATE.format(blocks=self._blocks(claims), today=date.today().isoformat()), system=SYSTEM)
         except AppError as exc:
             if exc.code not in LLM_ERROR_CODES:
                 raise
@@ -64,7 +68,7 @@ class ClaimVerifier:
     def _blocks(claims: list[Claim]) -> str:
         parts = []
         for i, claim in enumerate(claims, start=1):
-            lines = [f"CLAIM {i}: {claim.text}"]
+            lines = [f"CLAIM {i}{' (RECENT)' if claim.recent else ''}: {claim.text}"]
             if claim.evidence:
                 for ev in claim.evidence:
                     lines.append(f"  [{ev.id}] ({ev.source}) {ev.title}: {ev.snippet[:1200]}")
@@ -112,6 +116,13 @@ class ClaimVerifier:
                 verdict = "unclear"
                 confidence = min(confidence, 0.6)
                 explanation = f"Sources give different figures for this. {explanation}"[:400]
+            # "Too recent to check": a recent claim that no current source settled. A verdict resting only on the
+            # model's own (dated) knowledge doesn't count for recent claims either.
+            too_recent = False
+            if claim.recent and (verdict == "unclear" or basis == "model_knowledge"):
+                too_recent = True
+                verdict, basis, confidence = "unclear", "none", 0.0
+                explanation = "Too recent to check: no current source confirmed or contradicted this yet."
             verdicts.append(
                 ClaimVerdict(
                     claim=claim.text,
@@ -121,7 +132,8 @@ class ClaimVerifier:
                     explanation=explanation,
                     quote=quote,
                     evidence=claim.evidence,
-                    cited=cited,
+                    cited=cited if not too_recent else [],
+                    too_recent=too_recent,
                 )
             )
         return verdicts

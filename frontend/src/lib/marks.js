@@ -7,7 +7,7 @@
 const STOP = new Set(
   "the a an is are was were of to in and or for on at by with from as that this it its be been has have had which who what when where how than then".split(" "),
 );
-const SEVERITY = { contradicted: 3, unclear: 2, supported: 1 };
+const SEVERITY = { contradicted: 3, unclear: 2, recent: 1.5, supported: 1 };
 
 function words(text) {
   return (String(text).toLowerCase().match(/[a-z0-9]+/g) || []).filter((w) => w.length > 1 && !STOP.has(w));
@@ -47,7 +47,8 @@ export function markResponse(response, claims) {
     if (best < 0 || bestScore < 0.34) return unplaced.push(i);
     const s = sentences[best];
     s.refs.push(i);
-    if (!s.verdict || SEVERITY[claim.verdict] > SEVERITY[s.verdict]) s.verdict = claim.verdict;
+    const v = claim.too_recent ? "recent" : claim.verdict; // too recent: its own neutral mark
+    if (!s.verdict || SEVERITY[v] > SEVERITY[s.verdict]) s.verdict = v;
   });
 
   return { sentences, unplaced };

@@ -35,6 +35,10 @@ class Settings(BaseSettings):
 
     # --- Fact-check sources ---
     google_fact_api_key: str = ""
+    # Live web search for recent / news claims. Tavily (free: 1,000 searches a month, https://tavily.com) if a key
+    # is set; the free Google News search feed (no key) is always used as well / as the fallback.
+    tavily_api_key: str = ""
+    news_search: bool = True
     # NOT USED (kept for reference): NewsAPI and Mediastack were evidence sources in the old
     # hackathon version. Removed in the Phase 2 rebuild because a news headline that mentions a
     # topic doesn't confirm or deny a specific claim, the free plans are tightly rate-limited

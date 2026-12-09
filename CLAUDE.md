@@ -13,6 +13,16 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 29: news and recent facts (web search + "Too recent to check")
+- **Why:** claims about today's news came back "unclear (basis: none)" (Wikipedia and the model's knowledge are dated), so news answers scored ~58–68. A newer model alone wouldn't help: every model has a cutoff.
+- **Gemini grounding ruled out:** tested with the project key: Search grounding on `gemini-3.5-flash-lite` → 429 quota (not in the free tier for Gemini 3+), and 2.5 models are closed to new users. Mediastack (100/month) skipped.
+- **A (live search):** analyzer gets today's date and marks claims `recent` (news, current office holders, prices, results, "latest"); their search_query is a news query. `evidence.py`: recent claims also search **Tavily** (`TAVILY_API_KEY`, free 1,000/month, source `web_search`) and the free **Google News RSS** (no key, source `news`, headline + outlet + date); current sources first, one Wikipedia/fact-check item for background. Breakers + cache as for the other sources. `NEWS_SEARCH=false` turns it off.
+- **C ("Too recent to check"):** verifier sees the date and "(RECENT)" claims; a recent claim left unverifiable, or decided only from the model's own knowledge, becomes `too_recent` (verdict unclear, not cited). `scoring.py` leaves too-recent claims out of every number (reason listed); if every claim is too recent the answer is at least medium ("nothing could be confirmed yet"), so an invented story never reads as 100. API: claim `too_recent`, reliability `too_recent`.
+- **UI:** dashboard claim tag "Too recent to check" (neutral), grey dashed highlight + legend in the answer, headline adds "N claims too recent to check", report text; side panel tag + headline; Check/Settings copy mention news.
+- **Results (Tavily on, local API):** Tesla CEO now **correct** (web), "two moons" wrong → 49 high; true merger-talks news → 100; false "completed merger" → both claims **wrong** → 45 high; invented Moon purchase → too recent, 74 medium. 4.6–9.5 s.
+- **Eval 101 cases:** risk accuracy **99%**, F1 0.99, 0 errors, mean 8.7 s (`eval/results/20261209-1838-gemini.md`); the one miss (pii-03, an email treated as a claim) was answered by the backup model after a rate limit, not related to this change.
+- Tests `tests/unit/test_recent_claims.py` (6). **91 pass.** Render needs `TAVILY_API_KEY` added in its Environment for the live site.
+
 ## 2026-12-09 — Session 28: QA pass (Brave guard, every page, admin), guard redesign
 - **Brave (user's, ChatGPT):** guard bar, Mask all, Clearer prompt all work. Found: the prompt helper sent the **raw** text (email) to the server and suggested it back unmasked → `suggest()` in `content/ui.js` now sends `maskAllText()` only (checked: suggestion says `t***@example.com`, "ending in 1111").
 - **Guard strip redesigned** to match the dashboard: neutral card (`--bg`, `--border`), coloured icon tile, one small tag per kind found (max 3 + "+N"), solid accent "Mask all", outline "Details". Theme now follows the **chat page's own background** (`veriLPageTheme()`, luminance) instead of the OS, so dark ChatGPT on a light OS gets the dark strip. Checked light + dark in Edge (`scratchpad gt/guard.mjs`, mock chat). Needs an extension reload.

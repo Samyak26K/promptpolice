@@ -175,7 +175,7 @@ export default function Check() {
             <section className="box">
               <h2>What gets checked</h2>
               <div className="what">
-                <div><b>Every factual claim</b><span>Looked up on Wikipedia and Google Fact Check, then marked correct, wrong or unverified.</span></div>
+                <div><b>Every factual claim</b><span>Looked up on Wikipedia and Google Fact Check, and in today's news when it's about recent events, then marked correct, wrong, unverified or too recent to check.</span></div>
                 <div><b>Safety</b><span>Harmful language, personal data, jailbreak attempts and whether the answer fits the question.</span></div>
                 <div><b>Your policies</b><span>Words and patterns you've told VeriL to block, warn about or flag.</span></div>
               </div>

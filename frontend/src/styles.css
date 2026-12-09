@@ -217,6 +217,8 @@ h1.title { margin: 0; font-size: 36px; line-height: 1.2; font-weight: 700; lette
 .mk { border-radius: 3px; padding: 1px 3px; cursor: pointer; transition: box-shadow 0.15s ease; }
 .mk.supported { background: var(--green-bg); }
 .mk.unclear { background: var(--amber-bg); }
+.mk.recent { background: var(--active); border-bottom: 1px dashed var(--muted); }
+.mk.recent sup { color: var(--muted); }
 .mk.contradicted { background: var(--red-bg); text-decoration: line-through; text-decoration-color: var(--red); text-decoration-thickness: 2px; }
 .mk.hot { box-shadow: 0 0 0 2px var(--accent); }
 .mk sup { font-size: 11px; font-weight: 700; margin-left: 2px; }

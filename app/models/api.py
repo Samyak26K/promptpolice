@@ -121,6 +121,7 @@ class FactCheckClaim(BaseModel):
     basis: str = Field(default="none", pattern="^(evidence|model_knowledge|none)$")
     quote: str = ""
     cited_sources: list[FactCheckSource] = Field(default_factory=list)
+    too_recent: bool = False  # recent claim no current source settled; not counted in the score
 
 
 class FactCheckOutput(BaseModel):
@@ -158,6 +159,7 @@ class Reliability(BaseModel):
     supported: int = Field(default=0, ge=0)
     contradicted: int = Field(default=0, ge=0)
     unclear: int = Field(default=0, ge=0)
+    too_recent: int = Field(default=0, ge=0)
     prompt_type: str = "factual"
     verdict: str = ""
     reasons: list[str] = Field(default_factory=list)

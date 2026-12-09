@@ -1,4 +1,4 @@
-import { VERDICT_LABEL, headline } from "./format";
+import { claimLabel, headline } from "./format";
 
 /** Plain-text report for "Copy report". */
 export function reportText(result, prompt) {
@@ -9,7 +9,7 @@ export function reportText(result, prompt) {
     headline(rel),
     prompt ? `Question: ${prompt}` : "",
     "",
-    ...claims.map((c, i) => `${i + 1}. [${VERDICT_LABEL[c.verdict]}] ${c.claim}${c.quote ? `\n   Evidence: "${c.quote}"` : ""}`),
+    ...claims.map((c, i) => `${i + 1}. [${claimLabel(c)}] ${c.claim}${c.quote ? `\n   Evidence: "${c.quote}"` : ""}`),
     "",
     ...(rel?.reasons || []).map((r) => `- ${r}`),
   ];

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 @dataclass
 class Evidence:
     id: str               # short id the verifier cites, e.g. "c1e2"
-    source: str           # wikipedia | google_fact_check
+    source: str           # wikipedia | google_fact_check | web_search (Tavily) | news (Google News)
     title: str
     url: str
     snippet: str
@@ -18,6 +18,7 @@ class Evidence:
 class Claim:
     text: str
     search_query: str = ""
+    recent: bool = False  # about news / things that change (office holders, prices, results): gets a live web/news search
     evidence: list[Evidence] = field(default_factory=list)
 
 
@@ -31,6 +32,7 @@ class ClaimVerdict:
     quote: str = ""
     evidence: list[Evidence] = field(default_factory=list)   # all retrieved
     cited: list[Evidence] = field(default_factory=list)      # the ones the verdict relies on
+    too_recent: bool = False  # recent claim no current source could settle: shown as "Too recent to check", not scored
 
 
 @dataclass
