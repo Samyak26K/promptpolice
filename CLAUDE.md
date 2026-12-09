@@ -13,6 +13,15 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 24: policies page, extension links, examples, DB doc, repo audit
+- **"Edit policies in the dashboard" opened History:** the side panel's dashboard links all went through `/link`, which always landed on `/history`. Now links carry `page` (`data-page` in `sidepanel.js` → `VERIL_DASHBOARD {page}` → `/link#code=…&page=policies`); `LinkDevice.jsx` only accepts history / policies / insights / settings. "See all" → History, "Open dashboard" → home.
+- **Built-in rules on the Policies page:** Personal data (block), Secrets (block), Medical details (warn) lived only in the extension (`BUILTIN_GUARD_RULES` in `content/ui.js`). `Policies.jsx` now shows them read-only as "Built in · always on" above your own policies (user page only, not the admin global page).
+- **Use an example** cycles through 7 examples (mixed, all correct, wrong painter, wrong year, personal data, disputed Nile figure, poem); `sessionStorage veril.example`. Checked: 49 high / 100 low / 49 high / 49 high / 35 high (2 PII) / 74 medium / 100 low.
+- **Tests:** policies on the live API 7/7 (create, list, edit, block → high risk, turned off → not applied, bad regex refused, delete). Extension in Edge (`ext_test.mjs`, local API): pill "49 · 1 wrong claim", side panel result, guard bar, Enter blocked, Mask all, prompt helper all pass. One run showed "Request failed (500)": two local API processes on port 8001 (stale `--reload` child); clean restart → pass. User's Brave not driven (extension pages can't be opened by the browser tools).
+- **Why today's news scores ~58–68 / medium:** the claims are newer than Wikipedia's article intros and the AI model's knowledge, and Google Fact Check only covers checked rumours, so most news claims come back "unclear (basis: none)", which lowers the score. Not changed yet; options discussed with the user (news source, "too recent to check" label).
+- **DATABASE.md** (new): ER diagram (mermaid), guest vs registered, tokens/link codes hashed, guest data on sign-up vs sign-in, check flow + masking, read queries, clean-up, schema changes. **PROJECT_STRUCTURE.txt** rewritten for the current code (old one showed the hackathon layout).
+- **Repo audit:** no `.env`, database or API key was ever committed (checked full history). Tracked but unnecessary: 22 `__pycache__/*.pyc` files (committed 2026-04-04, before `.gitignore`; some for deleted modules). Not removed yet (user decides). `design/screenshots` (51 PNG, 6.6 MB) and `eval/results` (18 files) are intentional records.
+
 ## 2026-12-09 — Session 23: shared sign-in (dashboard ↔ extension), sign out everywhere, README
 - **Why:** the dashboard and the extension each had their own token, so signing out of one left the other signed in, which confused users (and made it look like Google sign-in was broken).
 - **Sync (same browser):** sign in on either side → the other follows; sign out on either → both go guest; a dashboard opened later catches up; the side that changed last wins (`veril.authAt` on both sides). Different browsers/devices stay independent.

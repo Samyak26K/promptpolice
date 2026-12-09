@@ -18,15 +18,18 @@ export default function LinkDevice() {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     const code = params.get("code");
     const trace = params.get("trace");
+    // Which page the extension link was for (e.g. "Edit policies" → /policies). Only known pages.
+    const page = ["history", "policies", "insights", "settings"].includes(params.get("page")) ? `/${params.get("page")}` : "";
+    const target = trace ? `/history/${encodeURIComponent(trace)}` : page || "/";
     window.history.replaceState({}, "", "/link");
     if (!code) {
-      navigate(trace ? `/history/${trace}` : "/", { replace: true });
+      navigate(target, { replace: true });
       return;
     }
     redeem(code)
       .then(() => {
         window.dispatchEvent(new Event("veril:traces-changed"));
-        navigate(trace ? `/history/${encodeURIComponent(trace)}` : "/history", { replace: true });
+        navigate(target, { replace: true });
       })
       .catch(() => setError("This link has expired or was already used. Open the dashboard again from the extension."));
   }, [redeem, navigate]);

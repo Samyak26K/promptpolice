@@ -10,6 +10,15 @@ const ACTION = {
   warn: "Warn: mark the answer at least medium risk",
   flag: "Flag: only record the match",
 };
+// Always on, can't be turned off. Same rules as BUILTIN_GUARD_RULES in chrome-extension/content/ui.js
+// (typing guard) and the server's personal-data check on every answer.
+const BUILT_IN = [
+  { name: "Personal data", action: "block", desc: "Typing guard blocks sending · answers with personal data are marked risky",
+    rules: ["email addresses", "phone numbers", "card numbers", "Aadhaar", "PAN", "SSN"] },
+  { name: "Secrets", action: "block", desc: "Typing guard blocks sending", rules: ["passwords", "API keys", "tokens", "private keys"] },
+  { name: "Medical details", action: "warn", desc: "Typing guard warns, you can still send", rules: ["patient", "diagnosis", "prescription", "medical record", "PHI"] },
+];
+
 const BLANK = { name: "", category: "custom", rules: "", action: "warn" };
 
 const USER_API = { list: api.policies, create: api.createPolicy, update: api.updatePolicy, remove: api.deletePolicy };
@@ -117,11 +126,30 @@ export default function Policies({ mode = "user" }) {
           </form>
         )}
 
+        {!isGlobal && (
+          <section className="box" style={{ paddingTop: 12, paddingBottom: 8 }}>
+            <h2 className="box-h" style={{ margin: "6px 0 4px" }}>Built in <span className="count">{BUILT_IN.length}</span></h2>
+            <p className="muted" style={{ margin: "0 0 4px", fontSize: 13 }}>Always on, for everyone. They protect you in the extension while you type, and in every check here.</p>
+            <div className="rows fade-in">
+              {BUILT_IN.map((p) => (
+                <div key={p.name} className="policy">
+                  <span className="tag" title="Built into VeriL, always on" style={{ marginTop: 2 }}>Built in</span>
+                  <div className="grow">
+                    <h3>{p.name}</h3>
+                    <p className="desc"><span className={`tag ${p.action}`}>{p.action === "block" ? "Block" : "Warn"}</span> · {p.desc}</p>
+                    <div className="rules">{p.rules.map((r) => <code key={r}>{r}</code>)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {items === null ? (
           <div className="skeleton" style={{ height: 160 }} aria-hidden="true" />
         ) : items.length === 0 && !form ? (
           <div className="box empty">
-            <h2>No policies yet</h2>
+            <h2>{isGlobal ? "No policies yet" : "No policies of your own yet"}</h2>
             <p>Add a policy to block or flag answers that mention things like customer IDs, internal code names or medical advice.</p>
           </div>
         ) : items.length > 0 && (

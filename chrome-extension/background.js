@@ -326,10 +326,10 @@ const handlers = {
   },
 
   async VERIL_DASHBOARD(msg) {
-    let url = `${DASHBOARD_URL}/`;
+    let url = `${DASHBOARD_URL}/${msg.page || ""}`;
     try {
       const { code } = await api.linkCode();
-      const hash = new URLSearchParams({ code, ...(msg.traceId ? { trace: msg.traceId } : {}) });
+      const hash = new URLSearchParams({ code, ...(msg.traceId ? { trace: msg.traceId } : {}), ...(msg.page ? { page: msg.page } : {}) });
       url = `${DASHBOARD_URL}/link#${hash}`;
     } catch {
       /* open the dashboard without signing it in */

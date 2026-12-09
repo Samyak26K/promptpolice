@@ -1,53 +1,99 @@
-SafeNet Ai/
-├── .env
-├── README.md
-├── requirements.txt
-├── app/
-│   ├── __init__.py
-│   ├── main.py
-│   ├── api/
-│   │   ├── __init__.py
-│   │   └── v1/
-│   │       ├── __init__.py
-│   │       ├── router.py
-│   │       └── routes/
-│   │           ├── __init__.py
-│   │           └── evaluate.py
-│   ├── core/
-│   │   ├── __init__.py
-│   │   ├── config.py
-│   │   ├── dependencies.py
-│   │   ├── errors.py
-│   │   └── logging.py
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── api.py
-│   └── services/
-│       ├── __init__.py
-│       ├── evaluation_pipeline.py
-│       ├── ollama_client.py
-│       └── detectors/
-│           ├── __init__.py
-│           ├── hallucination_detector.py
-│           ├── models.py
-│           ├── pii_detector.py
-│           └── toxicity_detector.py
-├── frontend/
-│   ├── index.html
-│   ├── package.json
-│   ├── package-lock.json
-│   ├── vite.config.js
-│   ├── dist/
+VeriL — project structure (updated 2026-12-09)
+Not in git (ignored): .env (keys), .venv/, frontend/node_modules/, frontend/dist/, veril.db, __pycache__/
+
+promptpolice/
+├── README.md                  start here: live links, install, run, test
+├── GUIDE.md                   full guide for the team (setup, extension, admin, security, deploy, features)
+├── DATABASE.md                tables, guest vs signed-in data, how a check is stored
+├── CLAUDE.md                  change log, newest first (what / why / how / files)
+├── project_context.md         what the project is · roadmap.md phases · design.md, design_system.md design
+├── PROJECT_STRUCTURE.txt      this file
+├── requirements.txt           Python packages for the API
+├── .env.example               every setting with comments (copy to .env)
+├── alembic.ini                database migration config
+├── render.yaml                Render deploy config for the API
+├── .github/workflows/ci.yml   GitHub Actions: tests + migration check + dashboard build
+├── .claude/launch.json        dev-server preset for the Claude preview pane
+│
+├── app/                       ── BACKEND (FastAPI) ─────────────────────────────────────────────
+│   ├── main.py                app setup: CORS, security headers, request id, errors, startup (migrations)
+│   ├── api/v1/
+│   │   ├── router.py          mounts the routes under /api/v1
+│   │   └── routes/
+│   │       ├── evaluate.py    POST /evaluate (check an answer), POST /prompt/optimize
+│   │       ├── traces.py      history (/traces), /stats, /policies
+│   │       ├── auth.py        guest, register, login, Google, logout, logout-all, me, password, link codes
+│   │       └── admin.py       /admin/* (overview, users, checks, global policies, settings, audit)
+│   ├── services/
+│   │   ├── evaluation_pipeline.py   the check: analyze → evidence → verify → score (+ personal data, policies)
+│   │   ├── verification/
+│   │   │   ├── analyzer.py    AI splits the answer into claims; prompt type, relevance, toxicity
+│   │   │   ├── evidence.py    Wikipedia + Google Fact Check lookups (cache, circuit breaker)
+│   │   │   ├── verifier.py    AI judges each claim against the evidence (disputed-figure rule)
+│   │   │   ├── scoring.py     reliability score 0–100 and low / medium / high risk (pure functions)
+│   │   │   └── types.py       shared data types
+│   │   ├── detectors/
+│   │   │   ├── pii_detector.py        emails, phones, cards, SSNs; masking before saving
+│   │   │   ├── jailbreak_detector.py  "ignore previous instructions"-style prompts
+│   │   │   └── models.py              detector result types
+│   │   ├── policy_engine.py   applies user / global policies (block, warn, flag)
+│   │   └── llm_client.py      one client for Gemini / Groq / OpenAI / Ollama, fallbacks + backup provider
+│   ├── auth/
+│   │   ├── service.py         accounts, password hashing, tokens, link codes, delete my data
+│   │   ├── deps.py            who is calling (Bearer token) and role checks
+│   │   ├── limits.py          checks-per-day limit
+│   │   └── ratelimit.py       brute-force / abuse limits
+│   ├── admin/
+│   │   ├── service.py         admin actions (suspend, roles, limits, delete, cleanup, audit)
+│   │   ├── settings_store.py  app-wide settings (sign-ups, limits, retention)
+│   │   └── __main__.py        CLI: python -m app.admin create-superadmin EMAIL
+│   ├── db/
+│   │   ├── models.py          tables (see DATABASE.md)
+│   │   ├── database.py        engine (SQLite locally, Postgres/Neon live), runs migrations
+│   │   └── repository.py      save / list / stats for checks and policies
+│   ├── core/                  config.py (settings from .env), errors.py, logging.py, dependencies.py
+│   └── models/api.py          request / response shapes of the API
+│
+├── migrations/                Alembic: env.py, versions/ (one file per schema change)
+│
+├── frontend/                  ── DASHBOARD (React + Vite) ──────────────────────────────────────
+│   ├── index.html, vite.config.js, package.json, vercel.json (Vercel deploy config)
 │   └── src/
-│       ├── App.jsx
-│       ├── main.jsx
-│       ├── styles.css
-│       └── api/
-│           └── apiClient.js
-└── tests/
-	├── contract/
-	│   └── test_evaluate_contract.py
-	├── failure/
-	│   └── test_failure_modes.py
-	└── unit/
-		└── test_detectors.py
+│       ├── main.jsx, App.jsx  entry, routes, sidebar / phone menu, service status, theme
+│       ├── styles.css         all styles and design tokens (dark + light)
+│       ├── api/client.js      every API call; guest token; VITE_API_BASE_URL
+│       ├── pages/             Check, History, TraceDetail, Insights, Policies, Settings, SignIn,
+│       │   │                  LinkDevice (/link from the extension)
+│       │   └── admin/         AdminLayout, AdminOverview, AdminUsers, AdminUser, AdminChecks, AdminSettings
+│       ├── components/        ResultView (a check result), Gauge, Pagination, GoogleButton
+│       └── lib/               auth.jsx (sign-in state), extensionSync.js (shared sign-in with the extension),
+│                              dialog.jsx, toast.jsx, format.js, marks.js, report.js
+│
+├── chrome-extension/          ── BROWSER EXTENSION (Manifest V3) ──────────────────────────────
+│   ├── manifest.json          permissions, content scripts, side panel
+│   ├── config.js              API + dashboard addresses (live by default)
+│   ├── background.js          checks answers, badge, sign-in, dashboard links, sign-in sync
+│   ├── content/
+│   │   ├── core.js            reads chat pages (ChatGPT, Claude, Gemini, Perplexity, Copilot), rule matching, masking
+│   │   ├── ui.js              score pill, typing guard bar, prompt helper
+│   │   └── bridge.js          on dashboard pages only: passes sign-in / sign-out to the extension
+│   ├── sidepanel.html/.js     side panel: result, guard, recent checks, settings, sign in
+│   ├── popup.html/.js         toolbar popup
+│   ├── panel.css              side panel + popup styles
+│   └── utils/apiClient.js     API calls with the extension's own token
+│
+├── tests/                     ── TESTS ─────────────────────────────────────────────────────────
+│   ├── unit/                  scoring, pipeline, auth, admin, security, storage, detectors, LLM fallbacks…
+│   ├── contract/              the /evaluate response shape stays the same
+│   ├── failure/               behaviour when the AI or sources fail
+│   ├── live/smoke.py          39 checks against a running server, every role (not run by pytest)
+│   └── conftest.py, helpers.py
+│
+├── eval/                      ── ACCURACY ──────────────────────────────────────────────────────
+│   ├── cases.json             101 labelled answers (right, wrong, mixed, personal data, toxic, …)
+│   ├── run_eval.py            runs them and reports precision / recall / F1, risk accuracy, speed
+│   └── results/               one report per run (latest: 20261209-1204-gemini.md, 100%)
+│
+└── design/                    ── DESIGN & TEST TOOLS ───────────────────────────────────────────
+    ├── screenshots/           before/after screenshots: v1 hackathon, v2 dashboard, v3 extension, real sites
+    └── tools/                 Playwright scripts: ext_test, sync_test, real_test, shoot_dashboard, mock-chat.html

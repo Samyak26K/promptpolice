@@ -148,6 +148,8 @@ render.yaml             Render deploy config      frontend/vercel.json  Vercel d
 ## More documentation
 
 - **[GUIDE.md](GUIDE.md)** — the full guide for teammates: setup, extension, database, admin panel, security, deployment, features.
+- **[DATABASE.md](DATABASE.md)** — the tables, guest vs signed-in data, and how a check is stored.
+- **[PROJECT_STRUCTURE.txt](PROJECT_STRUCTURE.txt)** — every folder and main file, one line each.
 - **[CLAUDE.md](CLAUDE.md)** — change log, newest first: what changed, why and how.
 - [project_context.md](project_context.md) — what the project is and its goals · [roadmap.md](roadmap.md) — phases
 - [design.md](design.md) and [design_system.md](design_system.md) — design decisions, colours, components

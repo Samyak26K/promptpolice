@@ -230,7 +230,7 @@ function historyView() {
       : '<p class="muted" style="text-align:center;margin:24px 0">No checks here yet.</p>';
   }
   return `<div class="chips">${chip("all", "All")}${chip("wrong", "Wrong claims")}${chip("site", "This site")}</div>${rows}
-    <a href="#" data-dash style="align-self:center">See all in the dashboard</a>`;
+    <a href="#" data-dash data-page="history" style="align-self:center">See all in the dashboard</a>`;
 }
 
 const TOGGLES = [
@@ -256,7 +256,7 @@ function settingsView() {
   const user = state.user;
   return `<section class="box list">${toggles}</section>
     <h2 class="sec">Typing guard rules</h2><section class="box list">${rules}</section>
-    <a href="#" data-dash style="margin-top:-4px;font-size:13px">Edit policies in the dashboard</a>
+    <a href="#" data-dash data-page="policies" style="margin-top:-4px;font-size:13px">Edit policies in the dashboard</a>
     <h2 class="sec">Sites</h2><section class="box pad" style="padding:10px 12px"><div class="chips">${sites}</div>
     <p class="muted" style="margin:6px 0 0;font-size:12.5px">Other sites: open this panel and press Check this page.</p></section>
     <h2 class="sec">Account</h2><section class="box pad" style="padding:10px 12px;display:flex;align-items:center;gap:10px">
@@ -413,7 +413,7 @@ app.addEventListener("click", async (e) => {
   }
   if (t.hasAttribute("data-dash")) {
     e.preventDefault();
-    return send({ type: "VERIL_DASHBOARD", traceId: t.dataset.dash || undefined });
+    return send({ type: "VERIL_DASHBOARD", traceId: t.dataset.dash || undefined, page: t.dataset.page || undefined });
   }
   if (t.hasAttribute("data-mask")) return send({ type: "VERIL_MASK_ALL", tabId: state.tabId });
   if (t.dataset.filter) {

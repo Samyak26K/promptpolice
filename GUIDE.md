@@ -94,6 +94,8 @@ How: `chrome-extension/content/bridge.js` runs only on dashboard pages (`https:/
 
 ## 3. The database — what we store and how
 
+Full explanation with a diagram: **[DATABASE.md](DATABASE.md)**.
+
 **Engine.** SQLAlchemy 2 (Python ORM). Locally it's a SQLite file, `veril.db`, created automatically on first start. In production we set `DATABASE_URL` to a **Postgres** database (Neon, free tier) and the same code runs unchanged.
 
 **Tables**

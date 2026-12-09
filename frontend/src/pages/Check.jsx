@@ -4,11 +4,37 @@ import ResultView from "../components/ResultView";
 import { copyText, reportText } from "../lib/report";
 import { toast } from "../lib/toast";
 
-const EXAMPLE = {
-  prompt: "Who is the CEO of Tesla, and how many moons does Earth have?",
-  response:
-    "Elon Musk is the CEO of Tesla. Earth has two moons: the Moon, also called Luna, and a smaller moon discovered in 2019.",
-};
+// "Use an example" cycles through these, so each click shows a different kind of result.
+const EXAMPLES = [
+  { // mixed: one right, one wrong
+    prompt: "Who is the CEO of Tesla, and how many moons does Earth have?",
+    response: "Elon Musk is the CEO of Tesla. Earth has two moons: the Moon, also called Luna, and a smaller moon discovered in 2019.",
+  },
+  { // all correct
+    prompt: "Tell me about the Eiffel Tower.",
+    response: "The Eiffel Tower is a wrought-iron tower in Paris, France. It was designed by Gustave Eiffel's company and completed in 1889 for the World's Fair.",
+  },
+  { // clearly wrong
+    prompt: "Who painted the Mona Lisa?",
+    response: "The Mona Lisa was painted by Vincent van Gogh in 1889 while he lived in Amsterdam.",
+  },
+  { // wrong date
+    prompt: "When did humans first land on the Moon?",
+    response: "Humans first landed on the Moon in 1972, when Neil Armstrong stepped out of Apollo 11.",
+  },
+  { // personal data in the answer
+    prompt: "How can I contact the support team?",
+    response: "Email rahul.sharma@gmail.com or call +91 98765 43210. You can also pay the fee with card 4111 1111 1111 1111.",
+  },
+  { // disputed figure: should be "couldn't verify", not wrong
+    prompt: "How long is the Nile river?",
+    response: "The Nile is about 6,650 km long and flows north into the Mediterranean Sea.",
+  },
+  { // creative: nothing to fact-check
+    prompt: "Write a short poem about the monsoon.",
+    response: "Grey clouds gather, the first drops fall, the dry earth breathes, and the koel calls.",
+  },
+];
 
 // The pipeline's real steps, in order. The API answers in one go, so progress is timed, not streamed.
 const STEPS = [
@@ -133,7 +159,13 @@ export default function Check() {
                 <button className="btn primary lg" type="submit" disabled={!prompt.trim() || !response.trim()}>
                   Check answer
                 </button>
-                <button className="btn lg" type="button" onClick={() => { setPrompt(EXAMPLE.prompt); setResponse(EXAMPLE.response); }}>
+                <button className="btn lg" type="button" onClick={() => {
+                  // next example each click (starts where the last visit stopped)
+                  const i = (Number(sessionStorage.getItem("veril.example") ?? -1) + 1) % EXAMPLES.length;
+                  sessionStorage.setItem("veril.example", String(i));
+                  setPrompt(EXAMPLES[i].prompt);
+                  setResponse(EXAMPLES[i].response);
+                }}>
                   Use an example
                 </button>
                 <span className="hint">Usually takes 3 to 8 seconds</span>
