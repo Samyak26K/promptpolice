@@ -49,13 +49,30 @@ export function Logo({ size = 24 }) {
 function useHealth() {
   const [health, setHealth] = useState(null);
   useEffect(() => {
+    // The free server sleeps when idle and takes ~30-60 s to wake. While it's unreachable, retry every
+    // 5 s (up to ~2 min) and say it's starting, instead of showing "offline" for a whole minute.
     let alive = true;
-    const load = () => api.health().then((h) => alive && setHealth(h)).catch(() => alive && setHealth({ backend: "down" }));
+    let timer;
+    let fails = 0;
+    const load = () =>
+      api
+        .health()
+        .then((h) => {
+          if (!alive) return;
+          fails = 0;
+          setHealth(h);
+          timer = setTimeout(load, 60000);
+        })
+        .catch(() => {
+          if (!alive) return;
+          fails += 1;
+          setHealth({ backend: fails <= 24 ? "waking" : "down" });
+          timer = setTimeout(load, fails <= 24 ? 5000 : 60000);
+        });
     load();
-    const id = setInterval(load, 60000);
     return () => {
       alive = false;
-      clearInterval(id);
+      clearTimeout(timer);
     };
   }, []);
   return health;
@@ -152,7 +169,7 @@ function Sidebar({ health, open, onClose }) {
       <div className="side-foot">
         <span className="status" title={health?.llm_detail || ""}>
           <span className={`dot ${health ? (ok ? "ok" : "bad") : ""}`} />
-          {!health ? "Connecting…" : !up ? "Service offline" : ok ? "Checking is working" : "Checking is limited right now"}
+          {!health ? "Connecting…" : health.backend === "waking" ? "Starting up, about a minute…" : !up ? "Service offline" : ok ? "Checking is working" : "Checking is limited right now"}
         </span>
         <Link to={registered ? "/settings" : "/signin"} className="account">
           <span className="avatar">{registered ? (user.name || user.email)[0].toUpperCase() : <User size={15} aria-hidden="true" />}</span>

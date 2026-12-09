@@ -18,7 +18,8 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 - `CORS_ORIGINS` on Render = the Vercel URL (checked: allowed; localhost refused in production). Extension `config.js` points at both live URLs.
 - Live smoke test against Render: **39/39**. Live dashboard checked in the browser: example check → 49/high, 2 of 3 claims wrong, no console errors.
 - NewsAPI / Mediastack settings commented out in `config.py` and `.env.example` with the reason (unused since Phase 2).
-- Still to do: add https://veril-26.vercel.app to Google Cloud Authorized JavaScript origins; reload the extension.
+- Google Cloud: https://veril-26.vercel.app added to Authorized JavaScript origins; Google button renders on the live sign-in page (420×44).
+- "Service offline" on first visit = Render free server waking up (~30–60 s). `useHealth` now retries every 5 s for ~2 min and shows "Starting up, about a minute…" instead of offline.
 
 ## 2026-12-09 — Session 21: step 2 testing + Neon database
 - **Eval grown 40 → 101 cases** (`eval/cases.json`: 30 correct, 30 hallucination, 12 mixed, 8 PII, 5 toxic, 4 safe, 7 creative, 5 off-topic). **Result: risk accuracy 100% (44/8/49 on the diagonal), hallucination P/R/F1 1.00/1.00/1.00 (TP 39, TN 62), 0 errors, 0 degraded, mean 7.9 s, p95 13.4 s** (`eval/results/20261209-1204-gemini.md`).
