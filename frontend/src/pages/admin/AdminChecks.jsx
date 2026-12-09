@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../../lib/dialog";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Search, Trash2 } from "lucide-react";
 import { admin } from "../../api/client";
@@ -106,7 +107,7 @@ export function AdminCheck() {
         <p style={{ margin: 0 }}><Link to="/admin/checks" className="muted" style={{ textDecoration: "none" }}>← All checks</Link>
           {t.user_id && <> · <Link to={`/admin/users/${t.user_id}`}>Open this user</Link></>}</p>
         <button className="btn danger" type="button" onClick={async () => {
-          if (!window.confirm("Delete this check? The user will no longer see it.")) return;
+          if (!(await confirm({ title: "Delete this check?", message: "The user will no longer see it. This is recorded in the audit log.", confirmLabel: "Delete", danger: true }))) return;
           await admin.deleteCheck(id);
           toast("Check deleted");
           navigate("/admin/checks");

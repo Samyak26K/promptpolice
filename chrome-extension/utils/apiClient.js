@@ -98,4 +98,6 @@ export const api = {
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "extension" } }),
   register: (email, password, name) => request("/api/v1/auth/register", { method: "POST", body: { name, email, password, label: "extension" } }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
+  providers: () => request("/api/v1/auth/providers", { timeoutMs: 8000 }),
+  google: (credential) => request("/api/v1/auth/google", { method: "POST", body: { credential, label: "extension" } }),
 };

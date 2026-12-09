@@ -1,3 +1,5 @@
+// Same light/dark choice as the side panel.
+try { const t = localStorage.getItem("veril.panelTheme"); if (t) document.documentElement.dataset.theme = t; } catch { /* ignore */ }
 // VeriL toolbar popup: status, latest answer + Check now, today's counts, quick switches, open side panel / dashboard.
 const app = document.getElementById("app");
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => ({ ok: false }));

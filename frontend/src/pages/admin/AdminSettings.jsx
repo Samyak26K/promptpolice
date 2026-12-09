@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../../lib/dialog";
 import { admin } from "../../api/client";
 import { useAuth } from "../../lib/auth";
 import { toast } from "../../lib/toast";
@@ -72,11 +73,11 @@ export function AdminSettings() {
             </div>
             <div className="set-row">
               <div><div className="t">Keep checks for</div><div className="h">Older checks are deleted automatically (also at every restart). 0 = keep forever.</div></div>
-              <form style={{ display: "flex", gap: 8, alignItems: "center" }} onSubmit={(e) => {
+              <form style={{ display: "flex", gap: 8, alignItems: "center" }} onSubmit={async (e) => {
                 e.preventDefault();
                 const v = Number(retention);
                 if (!Number.isInteger(v) || v < 0) return toast("Use a whole number of days");
-                if (v > 0 && !window.confirm(`Delete every check older than ${v} days now, and keep deleting them?`)) return;
+                if (v > 0 && !(await confirm({ title: `Keep checks for ${v} days?`, message: `Every check older than ${v} days is deleted now, and from then on automatically.`, confirmLabel: "Delete old checks", danger: true }))) return;
                 save({ retention_days: v });
               }}>
                 <input className="input" style={{ width: 80, height: 36 }} value={retention} onChange={(e) => setRetention(e.target.value)} disabled={!isSuper} inputMode="numeric" aria-label="Retention in days" />

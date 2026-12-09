@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ask } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { api, getSaveChecks, setSaveChecks } from "../api/client";
 import { useAuth } from "../lib/auth";
@@ -22,6 +23,7 @@ export function applyTheme(choice) {
   } catch {
     /* ignore */
   }
+  window.dispatchEvent(new Event("veril:theme"));
 }
 
 function AccountForms({ user, refresh }) {
@@ -82,13 +84,18 @@ function AccountForms({ user, refresh }) {
 export default function Settings({ health }) {
   const { user, signOut, refresh } = useAuth();
   const [theme, setTheme] = useState(readTheme);
+  useEffect(() => {
+    const sync = () => setTheme(readTheme());
+    window.addEventListener("veril:theme", sync);
+    return () => window.removeEventListener("veril:theme", sync);
+  }, []);
   const [save, setSave] = useState(getSaveChecks);
   const registered = user?.kind === "registered";
   const up = health?.backend === "running";
   const last = health?.llm_last_call;
 
   async function deleteAll() {
-    if (!window.confirm("Delete all your checks and policies? This can't be undone.")) return;
+    if (!(await ask({ title: "Delete all your data?", message: "All your checks and policies will be deleted. This can't be undone.", mustType: "DELETE", confirmLabel: "Delete everything", danger: true }))) return;
     const res = await api.deleteMyData();
     window.dispatchEvent(new Event("veril:traces-changed"));
     toast(`Deleted ${res.deleted_checks} checks and ${res.deleted_policies} policies`);

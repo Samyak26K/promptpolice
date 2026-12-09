@@ -326,6 +326,54 @@ const handlers = {
     }
   },
 
+  async VERIL_GOOGLE_AVAILABLE() {
+    try {
+      const p = await api.providers();
+      return { ok: true, available: Boolean(p.google_client_id) && Boolean(chrome.identity?.launchWebAuthFlow) };
+    } catch {
+      return { ok: true, available: false };
+    }
+  },
+
+  // Google sign-in through Chrome's own sign-in window. Needs this redirect URL in the Google
+  // OAuth client's "Authorized redirect URIs": chrome.identity.getRedirectURL() (https://<extension-id>.chromiumapp.org/).
+  async VERIL_GOOGLE_SIGN_IN() {
+    try {
+      const { google_client_id: clientId } = await api.providers();
+      if (!clientId) return { ok: false, error: { code: "GOOGLE_OFF", message: "Google sign-in isn't set up on the server." } };
+      const nonce = crypto.randomUUID();
+      const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      url.search = new URLSearchParams({
+        client_id: clientId,
+        response_type: "id_token",
+        redirect_uri: chrome.identity.getRedirectURL(),
+        scope: "openid email profile",
+        nonce,
+        prompt: "select_account",
+      }).toString();
+      let back;
+      try {
+        back = await chrome.identity.launchWebAuthFlow({ url: url.toString(), interactive: true });
+      } catch (e) {
+        const msg = String(e?.message || e);
+        if (/did not approve|cancel|closed/i.test(msg)) return { ok: false, error: { code: "CANCELLED", message: "" } };
+        return { ok: false, error: { code: "GOOGLE_FLOW", message: `Google sign-in window failed. Add ${chrome.identity.getRedirectURL()} to Authorized redirect URIs of the Google OAuth client.` } };
+      }
+      const hash = new URLSearchParams(new URL(back).hash.slice(1));
+      const idToken = hash.get("id_token");
+      if (!idToken) return { ok: false, error: { code: "GOOGLE_FLOW", message: hash.get("error_description") || hash.get("error") || "Google didn't return a sign-in token." } };
+      const payload = JSON.parse(atob(idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+      if (payload.nonce !== nonce) return { ok: false, error: { code: "GOOGLE_FLOW", message: "Google sign-in check failed. Try again." } };
+      const res = await api.google(idToken);
+      await setToken(res.token);
+      await refreshUser();
+      policyCache.at = 0;
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: errorEnvelope(e) };
+    }
+  },
+
   async VERIL_SIGN_OUT() {
     await api.logout().catch(() => {});
     await setToken("");

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../lib/dialog";
 import { Link, useNavigate } from "react-router-dom";
 import { Search } from "lucide-react";
 import { api } from "../api/client";
@@ -58,7 +59,7 @@ export default function History() {
   }, [risk, flagged, source, query, reload, paging.size, paging.offset]);
 
   async function clearAll() {
-    if (!window.confirm("Delete every check in your history? Your policies stay. This can't be undone.")) return;
+    if (!(await confirm({ title: "Clear history?", message: "Every check in your history will be deleted. Your policies stay. This can't be undone.", confirmLabel: "Clear history", danger: true }))) return;
     await api.clearTraces();
     window.dispatchEvent(new Event("veril:traces-changed"));
     toast("History cleared");

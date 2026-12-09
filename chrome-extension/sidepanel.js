@@ -13,11 +13,30 @@ let recent = { filter: "all", data: null };
 let policies = null;
 let checkingSince = 0;
 let signin = { mode: "signin", error: "", busy: false };
+let googleOk = false;
+chrome.runtime.sendMessage({ type: "VERIL_GOOGLE_AVAILABLE" }).then((r) => {
+  googleOk = Boolean(r?.available);
+  if (view === "signin") render();
+}).catch(() => {});
+
+// Light/dark: follows the system until the user picks one (saved for the side panel and popup).
+const THEME_KEY = "veril.panelTheme";
+function currentTheme() {
+  return document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+}
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ }
+}
+try { const saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.dataset.theme = saved; } catch { /* ignore */ }
 
 const ICON = {
   logo: '<svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="currentColor"/><path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
-  gear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
+  gear: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>',
+  google: '<svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.3-.4-3.5z"/></svg>',
+  sun: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>',
+  moon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a6.5 6.5 0 0 0 11 11z"/></svg>',
   back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   prev: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
   next: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
@@ -70,7 +89,9 @@ function header() {
   const left = sub
     ? `<button class="icon-btn" data-go="main" aria-label="Back">${ICON.back}</button><span>${sub}</span>`
     : `${ICON.logo}<span>VeriL</span>${state?.site ? `<span class="site">${esc(state.site)}</span>` : ""}`;
+  const next = currentTheme() === "dark" ? "light" : "dark";
   return `<header class="head"><div class="brand">${left}</div><div class="row" style="gap:2px">
+    <button class="icon-btn" data-theme-toggle aria-label="Switch to ${next} theme" title="Switch to ${next} theme">${next === "light" ? ICON.sun : ICON.moon}</button>
     <button class="icon-btn ${view === "history" ? "on" : ""}" data-go="history" aria-label="Recent checks" title="Recent checks">${ICON.clock}</button>
     <button class="icon-btn ${view === "settings" ? "on" : ""}" data-go="settings" aria-label="Settings" title="Settings">${ICON.gear}</button></div></header>`;
 }
@@ -247,6 +268,8 @@ function signinView() {
   const reg = signin.mode === "register";
   return `<h1 style="margin:4px 0 0;font-size:20px;font-weight:700">${reg ? "Create your account" : "Sign in to sync"}</h1>
     <p class="muted" style="margin:0">See the same history, insights and policies here and in the dashboard.</p>
+    ${googleOk ? `<button type="button" class="btn google" data-google ${signin.busy ? "disabled" : ""}>${ICON.google}<span>Continue with Google</span></button>
+    <div class="or"><span>or</span></div>` : ""}
     <form id="signin" style="display:flex;flex-direction:column;gap:10px;margin-top:4px">
       ${reg ? '<label class="field"><span>Full name</span><input type="text" name="name" autocomplete="name" maxlength="80" placeholder="Your name" required></label>' : ""}
       <label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
@@ -342,6 +365,26 @@ app.addEventListener("click", async (e) => {
   const t = e.target.closest("button, a");
   if (!t) return;
   if (t.tagName === "A" && !t.hasAttribute("href")) return;
+  if (t.hasAttribute("data-google")) {
+    signin.busy = true;
+    signin.error = "";
+    render();
+    const res = await send({ type: "VERIL_GOOGLE_SIGN_IN" });
+    signin.busy = false;
+    if (res?.ok) {
+      signin = { mode: "signin", error: "", busy: false };
+      view = "main";
+      return load();
+    }
+    signin.error = res?.error?.code === "CANCELLED" ? "" : res?.error?.message || "Google sign-in failed. Try again.";
+    render();
+    return;
+  }
+  if (t.hasAttribute("data-theme-toggle")) {
+    setTheme(currentTheme() === "dark" ? "light" : "dark");
+    render();
+    return;
+  }
   if (t.dataset.go) {
     e.preventDefault();
     if (t.hasAttribute("data-dismiss")) return; // guard stays until the message is edited

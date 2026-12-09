@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../lib/dialog";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { admin, api } from "../api/client";
 import { toast } from "../lib/toast";
@@ -57,7 +58,7 @@ export default function Policies({ mode = "user" }) {
   }
 
   async function remove(p) {
-    if (!window.confirm(`Delete the policy "${p.name}"?`)) return;
+    if (!(await confirm({ title: "Delete policy?", message: `"${p.name}" will stop applying to new checks.`, confirmLabel: "Delete", danger: true }))) return;
     await src.remove(p.id);
     toast("Policy deleted");
     load();

@@ -5,8 +5,15 @@
   --red: #f0776b; --redBg: #3b2220; --green: #5cc28d; --greenBg: #1b3326; --amber: #e5b454; --amberBg: #2e2615;
   color-scheme: dark;
 }
+/* light: by system unless dark was picked, or when light was picked (sun/moon button, data-theme on <html>) */
+:root[data-theme="light"] {
+  --bg: #ffffff; --border: #e7e7e4; --ink: #2b2f33; --ink2: #4a4f55; --muted: #6f747a; --chip: #f1f1ef; --field: #fbfbfa;
+  --track: #e8e8e5; --skeleton: #f1f1ef; --quote: #f7f7f5; --accent: #2563c9; --onAccent: #ffffff; --off: #d5d5d1;
+  --red: #b23a31; --redBg: #fbe9e7; --green: #2f6e4b; --greenBg: #e7f2eb; --amber: #8a5a0b; --amberBg: #fbf0d8;
+  color-scheme: light;
+}
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     --bg: #ffffff; --border: #e7e7e4; --ink: #2b2f33; --ink2: #4a4f55; --muted: #6f747a; --chip: #f1f1ef; --field: #fbfbfa;
     --track: #e8e8e5; --skeleton: #f1f1ef; --quote: #f7f7f5; --accent: #2563c9; --onAccent: #ffffff; --off: #d5d5d1;
     --red: #b23a31; --redBg: #fbe9e7; --green: #2f6e4b; --greenBg: #e7f2eb; --amber: #8a5a0b; --amberBg: #fbf0d8;
@@ -127,3 +134,9 @@ h2.sec { margin: 4px 0 -4px; font-size: 13px; font-weight: 600; color: var(--mut
 @keyframes pulse { 50% { opacity: 0.45; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Google sign-in (side panel) */
+.btn.google { width: 100%; border-radius: 999px; background: var(--chip); font-weight: 600; gap: 10px; margin-top: 4px; }
+.btn.google:hover:not(:disabled) { border-color: var(--ink2); }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12.5px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }

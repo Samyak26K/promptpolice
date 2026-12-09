@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { confirm } from "../lib/dialog";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Trash2 } from "lucide-react";
 import { api } from "../api/client";
@@ -20,7 +21,7 @@ export default function TraceDetail() {
   }, [id]);
 
   async function remove() {
-    if (!window.confirm("Delete this check from your history? This can't be undone.")) return;
+    if (!(await confirm({ title: "Delete this check?", message: "It will be removed from your history. This can't be undone.", confirmLabel: "Delete", danger: true }))) return;
     await api.deleteTrace(id);
     window.dispatchEvent(new Event("veril:traces-changed"));
     toast("Check deleted");

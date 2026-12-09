@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ask, confirm } from "../../lib/dialog";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { admin } from "../../api/client";
 import { useAuth } from "../../lib/auth";
@@ -78,7 +79,7 @@ export default function AdminUser() {
       {isSuper && !isMe && (
         <section className="box">
           <h2>Account details</h2>
-          <form className="form-grid" onSubmit={(e) => {
+          <form className="form-grid" onSubmit={async (e) => {
             e.preventDefault();
             const body = {};
             if (fullName.trim() !== (u.name || "")) body.name = fullName.trim();
@@ -88,7 +89,7 @@ export default function AdminUser() {
               body.password = password;
             }
             if (!Object.keys(body).length) return toast("Nothing changed");
-            if (body.password && !window.confirm(`Set a new password for ${name}? They'll be signed out on every device.`)) return;
+            if (body.password && !(await confirm({ title: "Set a new password?", message: `${name} will be signed out on every device and must use the new password.`, confirmLabel: "Set password" }))) return;
             act(() => admin.updateUser(id, body), body.password ? "Account saved, user signed out everywhere" : "Account saved").then(() => setPassword(""));
           }}>
             <label>Full name<input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={80} placeholder="First and last name" autoComplete="off" /></label>
@@ -108,9 +109,9 @@ export default function AdminUser() {
           <div className="set-row">
             <div><div className="t">{u.suspended ? "Unsuspend" : "Suspend"}</div><div className="h">{u.suspended ? "Let this user use VeriL again." : "Blocks every request and signs them out on all devices."}</div></div>
             <button className={`btn ${u.suspended ? "" : "danger"}`} type="button" disabled={!canManage || busy}
-              onClick={() => {
+              onClick={async () => {
                 if (u.suspended) return act(() => admin.suspend(id, false), "User unsuspended");
-                const reason = window.prompt("Reason for suspending (shown in the audit log):", "");
+                const reason = await ask({ title: `Suspend ${name}?`, message: "They're signed out everywhere and every request is blocked until you unsuspend them. The reason goes in the audit log.", placeholder: "Reason (optional)", confirmLabel: "Suspend", danger: true });
                 if (reason === null) return;
                 act(() => admin.suspend(id, true, reason), "User suspended");
               }}>
@@ -120,7 +121,7 @@ export default function AdminUser() {
           <div className="set-row">
             <div><div className="t">Sign out on all devices</div><div className="h">Revokes every token; the extension and dashboard get a new guest next time.</div></div>
             <button className="btn" type="button" disabled={!canManage || busy || !u.devices}
-              onClick={() => window.confirm(`Sign ${name} out on all ${u.devices} devices?`) && act(() => admin.signOutAll(id), "Signed out everywhere")}>
+              onClick={async () => (await confirm({ title: "Sign out everywhere?", message: `${name} will be signed out on all ${u.devices} devices.`, confirmLabel: "Sign out all" })) && act(() => admin.signOutAll(id), "Signed out everywhere")}>
               Sign out all
             </button>
           </div>
@@ -140,9 +141,9 @@ export default function AdminUser() {
             <div className="set-row">
               <div><div className="t">Role</div><div className="h">Admins manage users and policies. The super admin can also change roles, settings and delete users.</div></div>
               <select className="select" style={{ width: 160, height: 36 }} value={u.role} disabled={isMe || busy || u.kind === "guest"}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const role = e.target.value;
-                  if (window.confirm(`Make ${name} ${ROLE_LABEL[role]}?`)) act(() => admin.setRole(id, role), "Role changed");
+                  if (await confirm({ title: `Make ${name} ${ROLE_LABEL[role]}?`, message: role === "user" ? "They lose access to the admin panel." : "They get access to the admin panel. This is recorded in the audit log.", confirmLabel: "Change role" })) act(() => admin.setRole(id, role), "Role changed");
                 }}>
                 <option value="user">User</option>
                 <option value="admin">Admin</option>
@@ -155,7 +156,7 @@ export default function AdminUser() {
               <div><div className="t" style={{ color: "var(--red)" }}>Delete user</div><div className="h">Deletes the account, all {u.checks} checks and their policies. Can't be undone.</div></div>
               <button className="btn danger" type="button" disabled={isMe || busy || u.role === "superadmin"}
                 onClick={async () => {
-                  if (window.prompt(`Type DELETE to delete ${name} and all their data.`) !== "DELETE") return;
+                  if (!(await ask({ title: `Delete ${name}?`, message: `The account, all ${u.checks} checks and their policies are deleted. This can't be undone.`, mustType: "DELETE", confirmLabel: "Delete user", danger: true }))) return;
                   try {
                     const r = await admin.deleteUser(id);
                     toast(`Deleted user and ${r.deleted_checks} checks`);

@@ -92,6 +92,14 @@ The API and dashboard addresses the extension uses are in `chrome-extension/conf
 - **Limits.** 200 checks per user per day (`DAILY_CHECK_LIMIT`) so one user can't use up the free AI quota.
 - Code: `app/db/models.py` (tables), `app/db/repository.py` (queries), `app/auth/service.py` (accounts and tokens).
 
+**Schema changes (Alembic).** The backend brings the database up to date on every start (`migrations/versions/`). A brand-new database (e.g. Neon) gets all tables from the migrations. To change the schema: edit `app/db/models.py`, then
+```powershell
+.venv\Scripts\python.exe -m alembic revision --autogenerate -m "describe the change"
+```
+check the new file in `migrations/versions/`, restart the backend. GitHub Actions fails if the models and migrations ever disagree.
+
+**Automatic checks (CI).** Every push to `main` runs the backend tests with coverage, the migration check and the dashboard build on GitHub (Actions tab). Coverage locally: `.venv\Scripts\python.exe -m pytest -q --cov=app`.
+
 ## 4. Admin panel (built)
 
 **Two roles, one panel** (Dashboard → **Admin** in the sidebar, only visible to admins):

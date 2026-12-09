@@ -1,23 +1,33 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { BarChart3, History as HistoryIcon, KeyRound, ScanText, Settings as SettingsIcon, ShieldCheck, User } from "lucide-react";
+import { BarChart3, History as HistoryIcon, KeyRound, Menu, Moon, ScanText, Settings as SettingsIcon, ShieldCheck, Sun, User, X } from "lucide-react";
 import { api } from "./api/client";
 import { useAuth } from "./lib/auth";
 import { Toasts } from "./lib/toast";
+import { Dialogs } from "./lib/dialog";
+import { applyTheme } from "./pages/Settings";
 import Check from "./pages/Check";
-import History from "./pages/History";
-import TraceDetail from "./pages/TraceDetail";
-import Insights from "./pages/Insights";
-import Policies from "./pages/Policies";
 import Settings from "./pages/Settings";
-import SignIn from "./pages/SignIn";
-import LinkDevice from "./pages/LinkDevice";
-import AdminLayout from "./pages/admin/AdminLayout";
-import AdminOverview from "./pages/admin/AdminOverview";
-import AdminUsers from "./pages/admin/AdminUsers";
-import AdminUser from "./pages/admin/AdminUser";
-import { AdminCheck, AdminChecks } from "./pages/admin/AdminChecks";
-import { AdminAudit, AdminSettings } from "./pages/admin/AdminSettings";
+
+// Other pages load the first time they're opened, so the first screen downloads less.
+const History = lazy(() => import("./pages/History"));
+const TraceDetail = lazy(() => import("./pages/TraceDetail"));
+const Insights = lazy(() => import("./pages/Insights"));
+const Policies = lazy(() => import("./pages/Policies"));
+const SignIn = lazy(() => import("./pages/SignIn"));
+const LinkDevice = lazy(() => import("./pages/LinkDevice"));
+const AdminLayout = lazy(() => import("./pages/admin/AdminLayout"));
+const AdminOverview = lazy(() => import("./pages/admin/AdminOverview"));
+const AdminUsers = lazy(() => import("./pages/admin/AdminUsers"));
+const AdminUser = lazy(() => import("./pages/admin/AdminUser"));
+const AdminChecks = lazy(() => import("./pages/admin/AdminChecks").then((m) => ({ default: m.AdminChecks })));
+const AdminCheck = lazy(() => import("./pages/admin/AdminChecks").then((m) => ({ default: m.AdminCheck })));
+const AdminSettings = lazy(() => import("./pages/admin/AdminSettings").then((m) => ({ default: m.AdminSettings })));
+const AdminAudit = lazy(() => import("./pages/admin/AdminSettings").then((m) => ({ default: m.AdminAudit })));
+
+function PageLoading() {
+  return <div className="page" aria-busy="true"><div className="skeleton" style={{ height: 34, width: 240 }} /><div className="skeleton" style={{ height: 260, marginTop: 18 }} /></div>;
+}
 
 const NAV = [
   { to: "/", label: "Check an answer", icon: ScanText, end: true },
@@ -68,7 +78,27 @@ function useRecent(user) {
   return items;
 }
 
-function Sidebar({ health }) {
+function useThemeToggle() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || "dark");
+  useEffect(() => {
+    const sync = () => setTheme(document.documentElement.dataset.theme || "dark");
+    window.addEventListener("veril:theme", sync);
+    return () => window.removeEventListener("veril:theme", sync);
+  }, []);
+  return [theme, () => applyTheme(theme === "dark" ? "light" : "dark")];
+}
+
+function ThemeButton() {
+  const [theme, toggle] = useThemeToggle();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button type="button" className="icon-btn" onClick={toggle} aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
+      {theme === "dark" ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
+    </button>
+  );
+}
+
+function Sidebar({ health, open, onClose }) {
   const { user } = useAuth();
   const recent = useRecent(user);
   const up = health?.backend === "running";
@@ -76,10 +106,14 @@ function Sidebar({ health }) {
   const registered = user?.kind === "registered";
 
   return (
-    <aside className="side" aria-label="Main">
-      <Link to="/" className="brand">
-        <Logo /> VeriL
-      </Link>
+    <aside className={`side ${open ? "open" : ""}`} aria-label="Main" id="side-nav">
+      <div className="side-top">
+        <Link to="/" className="brand">
+          <Logo /> VeriL
+        </Link>
+        <ThemeButton />
+        <button type="button" className="icon-btn side-close" onClick={onClose} aria-label="Close menu"><X size={18} aria-hidden="true" /></button>
+      </div>
       <ul className="nav">
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <li key={to}>
@@ -134,10 +168,26 @@ function Sidebar({ health }) {
 
 export default function App() {
   const health = useHealth();
+  const [menu, setMenu] = useState(false);
+  const { pathname } = useLocation();
+  useEffect(() => setMenu(false), [pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e) => e.key === "Escape" && setMenu(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
   return (
     <div className="shell">
-      <Sidebar health={health} />
+      <header className="topbar">
+        <button type="button" className="icon-btn" onClick={() => setMenu(true)} aria-label="Open menu" aria-expanded={menu} aria-controls="side-nav"><Menu size={19} aria-hidden="true" /></button>
+        <Link to="/" className="brand"><Logo size={22} /> VeriL</Link>
+        <ThemeButton />
+      </header>
+      <Sidebar health={health} open={menu} onClose={() => setMenu(false)} />
+      {menu && <div className="scrim" onClick={() => setMenu(false)} aria-hidden="true" />}
       <main className="main">
+        <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={<Check />} />
           <Route path="/history" element={<History />} />
@@ -159,8 +209,10 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
       <Toasts />
+      <Dialogs />
     </div>
   );
 }
