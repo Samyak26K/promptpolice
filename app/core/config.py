@@ -35,13 +35,18 @@ class Settings(BaseSettings):
 
     # --- Fact-check sources ---
     google_fact_api_key: str = ""
-    news_api_key: str = ""
-    mediastack_api_key: str = ""
+    # NOT USED (kept for reference): NewsAPI and Mediastack were evidence sources in the old
+    # hackathon version. Removed in the Phase 2 rebuild because a news headline that mentions a
+    # topic doesn't confirm or deny a specific claim, the free plans are tightly rate-limited
+    # (NewsAPI's free plan only works from localhost), and the extra calls slowed every check.
+    # Evidence now comes from Wikipedia (no key) and Google Fact Check. Values in .env are ignored.
+    # news_api_key: str = ""
+    # mediastack_api_key: str = ""
+    # max_news_articles: int = 3
     fact_check_timeout_seconds: int = 12
     fact_check_cache_ttl_seconds: int = 600
     max_fact_claims: int = 5
     max_fact_sources_per_claim: int = 4
-    max_news_articles: int = 3
     evidence_contact: str = "https://github.com"   # contact URL sent to Wikipedia in the User-Agent
 
     # --- Security / sign-in ---
