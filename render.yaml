@@ -1,0 +1,41 @@
+# Render Blueprint for the VeriL API (Dashboard → New → Blueprint → pick this repo).
+# Secrets are marked sync: false: Render asks for them once, they are never stored in git.
+services:
+  - type: web
+    name: veril-api
+    runtime: python
+    plan: free
+    region: singapore            # closest to the Neon database (AWS ap-southeast-1)
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips="*"
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: APP_ENV
+        value: production
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_BACKUP_PROVIDER
+        value: groq
+      - key: DAILY_CHECK_LIMIT
+        value: "200"
+      - key: TOKEN_IDLE_DAYS
+        value: "30"
+      - key: EVIDENCE_CONTACT
+        value: https://github.com/Samyak26K/promptpolice
+      # --- asked for when you create the Blueprint (copy from your local .env) ---
+      - key: DATABASE_URL           # Neon connection string
+        sync: false
+      - key: LLM_API_KEY            # Gemini key
+        sync: false
+      - key: LLM_BACKUP_API_KEY     # Groq key
+        sync: false
+      - key: GOOGLE_FACT_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: CORS_ORIGINS           # your Vercel dashboard address, e.g. https://veril.vercel.app
+        sync: false

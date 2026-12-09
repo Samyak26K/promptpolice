@@ -154,7 +154,25 @@ Code: `app/admin/` (service, settings store, command line), `app/api/v1/routes/a
 
 **Google sign-in setup (once):** Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID → Web application → add `http://localhost:5180` (and the live dashboard URL) under *Authorized JavaScript origins* → copy the client ID into `.env` as `GOOGLE_CLIENT_ID=…` → restart the backend. The "Continue with Google" button appears by itself.
 
-## 6. Feature list — old project vs new version
+## 6. Deploy (Neon + Render + Vercel, all free)
+
+| Part | Where | Config in repo |
+|---|---|---|
+| Database | Neon (`shy-butterfly-31491230`, Singapore) | tables created by Alembic on first start |
+| API | Render web service `veril-api` (Singapore) | `render.yaml` |
+| Dashboard | Vercel, root directory `frontend` | `frontend/vercel.json` |
+
+**1. Backend on Render.** render.com → sign in with GitHub → **New → Blueprint** → pick this repo → it reads `render.yaml`. Paste the secret values it asks for, from your local `.env`: `DATABASE_URL`, `LLM_API_KEY`, `LLM_BACKUP_API_KEY`, `GOOGLE_FACT_API_KEY`, `GOOGLE_CLIENT_ID`. Leave `CORS_ORIGINS` as `https://placeholder.invalid` for now. Deploy, then open `https://<service>.onrender.com/health` → `"backend":"running"`. Free services sleep after 15 minutes idle; the first request then takes ~50 s.
+
+**2. Dashboard on Vercel.** vercel.com → sign in with GitHub → **Add New → Project** → this repo → **Root Directory: `frontend`** → Environment Variable `VITE_API_BASE_URL` = your Render URL (no trailing slash) → Deploy.
+
+**3. Connect them.** In Render → veril-api → Environment, set `CORS_ORIGINS` to the Vercel URL (e.g. `https://veril.vercel.app`) → save (redeploys). In Google Cloud → OAuth client: add the Vercel URL to **Authorized JavaScript origins**.
+
+**4. Extension.** Put both live URLs in `chrome-extension/config.js` and reload the extension.
+
+**5. Check.** `tests\live\smoke.py --base https://<service>.onrender.com` → 39/39.
+
+## 7. Feature list — old project vs new version
 
 ✅ kept · ⬆ kept and improved · ➕ new · ➡ replaced by something better
 
