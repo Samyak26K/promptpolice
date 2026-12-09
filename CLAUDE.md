@@ -13,6 +13,12 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 26: stale "Service offline", responsiveness check
+- **Sidebar said "Service offline" while checks worked** (user screenshot): after ~2 min of failed health checks during a Render cold start it showed offline and only re-checked every 60 s. Now any successful API answer fires `veril:api-ok` (`api/client.js` `rawRequest`), and `useHealth` (`App.jsx`) re-checks at once; while down it retries every 15 s instead of 60 s.
+- **Responsiveness:** Check, History, Insights, Policies, Settings, Sign in at 360 / 768 / 1024 / 1440 px → no horizontal overflow anywhere. Result page on a phone: a long question fills the whole first screen and pushes the score below the fold (confirmed) → layout change discussed with the user before building.
+- Own policies: create → edit → save works (form opens and scrolls into view). User wants the **built-in** rules editable → design discussed first.
+- "Edit policies in the dashboard" confirmed by the user after reloading the extension.
+
 ## 2026-12-09 — Session 25: Brave test, cache files removed, news plan discussed
 - **Removed 22 tracked `__pycache__/*.pyc` files** from git (`git rm --cached`; already in `.gitignore`, local copies untouched). Some belonged to deleted modules.
 - **Tested in the user's Brave (Claude in Chrome), live site:** extension v2.1.0 is loaded (the dashboard bridge answers a `hello` probe with `request-code`); ChatGPT: guard bar "email address and card number found", Enter blocked, Mask all → `my card **** **** **** 1111 and mail t***@example.com`, score pill "100 · VeriL: looks right" on a real answer; live Policies page shows the 3 built-in rules. Not tested by Claude: sign-in sync and "Edit policies" link (need the user's own sign-in / the side panel, which the browser tools can't open).

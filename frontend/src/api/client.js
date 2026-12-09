@@ -105,6 +105,8 @@ async function rawRequest(path, { method = "GET", body, query, token } = {}) {
     throw new ApiError("VeriL can't be reached right now. Check your connection and try again.", "NETWORK", 0);
   }
 
+  // Any answer from the server proves it's up: lets the sidebar drop a stale "Service offline".
+  window.dispatchEvent(new Event("veril:api-ok"));
   if (res.status === 204) return null;
   const data = await res.json().catch(() => null);
   if (!res.ok) {

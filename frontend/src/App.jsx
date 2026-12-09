@@ -67,12 +67,23 @@ function useHealth() {
           if (!alive) return;
           fails += 1;
           setHealth({ backend: fails <= 24 ? "waking" : "down" });
-          timer = setTimeout(load, fails <= 24 ? 5000 : 60000);
+          timer = setTimeout(load, fails <= 24 ? 5000 : 15000);
         });
     load();
+    // A check or any other request just reached the server while we show "starting"/"offline":
+    // re-check now instead of waiting for the next timer.
+    const onOk = () => {
+      if (fails > 0) {
+        clearTimeout(timer);
+        fails = 0;
+        load();
+      }
+    };
+    window.addEventListener("veril:api-ok", onOk);
     return () => {
       alive = false;
       clearTimeout(timer);
+      window.removeEventListener("veril:api-ok", onOk);
     };
   }, []);
   return health;
