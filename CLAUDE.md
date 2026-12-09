@@ -13,6 +13,12 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 21: step 2 testing + Neon database
+- **Eval grown 40 → 101 cases** (`eval/cases.json`: 30 correct, 30 hallucination, 12 mixed, 8 PII, 5 toxic, 4 safe, 7 creative, 5 off-topic). **Result: risk accuracy 100% (44/8/49 on the diagonal), hallucination P/R/F1 1.00/1.00/1.00 (TP 39, TN 62), 0 errors, 0 degraded, mean 7.9 s, p95 13.4 s** (`eval/results/20261209-1204-gemini.md`).
+- **Live smoke test** `tests/live/smoke.py` (not collected by pytest; needs `VERIL_SUPER_EMAIL` / `VERIL_SUPER_PASSWORD`): 39 checks across guest, two users (isolation), password change, super admin creates an admin, admin limits (can't see/suspend super admin, can't change roles or create accounts), suspend blocks sign-in, audit log; deletes its accounts. **39/39 on SQLite and again on Neon.** Dashboard pages as guest: no console errors; `/admin` shows "Admins only".
+- **Neon:** project `shy-butterfly-31491230` (org-royal-pine-83736051, AWS ap-southeast-1, pooled endpoint). Connection string from the Neon MCP → `.env` `DATABASE_URL` (old `.env` backed up to `%TEMP%\env.backup`). Alembic created all 9 tables; `alembic check` clean. Super admin recreated on Neon (samyak@gmail.com, name set). Did **not** run `neon init` (it adds JS `@neon/config` packages, not useful for this Python backend); the Neon MCP was already connected.
+- The local `veril.db` (29 users, 118 checks) stays as it was and is **not** copied to Neon. To go back to it: empty `DATABASE_URL` and restart.
+
 ## 2026-12-08 — Session 20: notifications, side panel icons + theme, Google in the side panel
 - **Toasts** (`lib/toast.jsx`, `styles.css`): inverted card (`--ink` background, `--bg` text) so it stands out in both themes; green tick / red mark (tone from `toast(msg, {tone})` or guessed from the wording: couldn't, failed, invalid…); close ×, 3.8 s timer bar that pauses on hover; slide in from bottom right, slide out right; max 3 at once; full width on phones; off under reduced motion.
 - **Side panel header:** the old "gear" was a sun-shaped circle with rays → now a real cog. New **sun/moon** button switches light/dark (`data-theme` on `<html>`, saved in `localStorage veril.panelTheme`; follows the system until chosen). `panel.css` has `:root[data-theme="light"]` and the system-light rule skips `[data-theme="dark"]`. The toolbar popup uses the same choice.

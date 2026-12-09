@@ -98,6 +98,15 @@ The API and dashboard addresses the extension uses are in `chrome-extension/conf
 ```
 check the new file in `migrations/versions/`, restart the backend. GitHub Actions fails if the models and migrations ever disagree.
 
+**Live smoke test (whole system, every role).** With the backend running:
+```powershell
+$env:VERIL_SUPER_EMAIL="you@example.com"; $env:VERIL_SUPER_PASSWORD="your password"
+.venv\Scripts\python.exe tests\live\smoke.py            # add --base https://your-api for the deployed server
+```
+39 checks: guest check + history + policies, two users who can't see each other's data, password change, super admin creates an admin, admin suspends a user and can't touch the super admin, audit log. It deletes its test accounts afterwards. Run it again after deploying.
+
+**Accuracy evaluation.** `.venv\Scripts\python.exe eval\run_eval.py --delay 2` runs the labelled cases in `eval/cases.json` (101) and saves a report in `eval/results/`.
+
 **Automatic checks (CI).** Every push to `main` runs the backend tests with coverage, the migration check and the dashboard build on GitHub (Actions tab). Coverage locally: `.venv\Scripts\python.exe -m pytest -q --cov=app`.
 
 ## 4. Admin panel (built)
