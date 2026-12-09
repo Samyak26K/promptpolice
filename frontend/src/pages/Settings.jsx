@@ -63,8 +63,8 @@ function AccountForms({ user, refresh }) {
     <>
       <form className="set-row" onSubmit={saveName}>
         <div><div className="t">Full name</div><div className="h">Shown in the sidebar and to admins.</div></div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input className="input" style={{ width: 220, height: 36 }} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required aria-label="Full name" autoComplete="name" />
+        <div style={{ display: "flex", gap: 8, minWidth: 0, maxWidth: "100%" }}>
+          <input className="input" style={{ width: 220, minWidth: 0, flex: "1 1 auto", height: 36 }} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required aria-label="Full name" autoComplete="name" />
           <button className="btn" type="submit">Save</button>
         </div>
       </form>

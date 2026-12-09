@@ -37,11 +37,10 @@ const VERIL_CSS = `
 .t { --bg:#17181A; --border:#2E3034; --ink:#E8E9EA; --ink2:#C9CCD0; --muted:#9A9EA4; --field:#1C1D20; --accent:#5B9BF0; --onAccent:#0E1726;
      --red:#F0776B; --redBg:#2A1B1A; --redLine:#5A2C27; --redInk:#F0B3AA; --amber:#E5B454; --amberBg:#2A2416; --amberLine:#4F4120; --amberInk:#EBCF8F;
      --green:#5CC28D; --greenBg:#18261D; --greenLine:#23432F; --greenInk:#9FDDBB; --chip:#24262A; }
-@media (prefers-color-scheme: light) {
-  .t { --bg:#FFFFFF; --border:#E7E7E4; --ink:#2B2F33; --ink2:#4A4F55; --muted:#6F747A; --field:#FBFBFA; --accent:#2563C9; --onAccent:#FFFFFF;
+.t[data-theme="light"] {
+  --bg:#FFFFFF; --border:#E7E7E4; --ink:#2B2F33; --ink2:#4A4F55; --muted:#6F747A; --field:#FBFBFA; --accent:#2563C9; --onAccent:#FFFFFF;
        --red:#B23A31; --redBg:#FBE9E7; --redLine:#F1C7C2; --redInk:#8E2C25; --amber:#8A5A0B; --amberBg:#FBF0D8; --amberLine:#EBD7A8; --amberInk:#6E4808;
        --green:#2F6E4B; --greenBg:#E7F2EB; --greenLine:#C5E0CF; --greenInk:#24553A; --chip:#F1F1EF; }
-}
 button { font: inherit; cursor: pointer; }
 button:active { transform: scale(.97); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -52,15 +51,20 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pill.medium { background:var(--amberBg); border-color:var(--amberLine); color:var(--amberInk); } .pill.medium .n { background:var(--amber); color:#1A1405; }
 .pill.low { background:var(--greenBg); border-color:var(--greenLine); color:var(--greenInk); } .pill.low .n { background:var(--green); color:#0B1A11; }
 .pill .n.spin { background:transparent; border:2px solid var(--muted); border-top-color:transparent; animation: spin .8s linear infinite; min-width:18px; width:18px; height:18px; margin:2px; }
-.strip { display:flex; align-items:center; gap:10px; padding:7px 8px 7px 12px; border-radius:12px 12px 0 0; border:1px solid var(--redLine); border-bottom:0;
-         background:var(--redBg); color:var(--redInk); font-size:13.5px; line-height:1.4; box-shadow:0 -4px 16px rgba(0,0,0,.18); animation: in .2s ease both; }
-.strip.warn { border-color:var(--amberLine); background:var(--amberBg); color:var(--amberInk); }
-.strip.flag { border-color:var(--border); background:var(--bg); color:var(--ink2); }
-.strip .msg { flex:1; min-width:0; }
-.strip b { font-weight:600; }
-.strip .go { height:28px; padding:0 12px; border-radius:6px; border:0; background:var(--red); color:#1A0E0C; font-weight:600; font-size:13px; }
-.strip.warn .go { background:var(--amber); color:#1A1405; }
-.strip .ghost { height:28px; padding:0 10px; border-radius:6px; border:1px solid currentColor; background:transparent; color:inherit; font-size:13px; opacity:.85; }
+.strip { display:flex; align-items:center; gap:10px; padding:8px 8px 8px 8px; border-radius:12px 12px 0 0; border:1px solid var(--border); border-bottom:0;
+         background:var(--bg); color:var(--ink2); font-size:13.5px; line-height:1.4; box-shadow:0 -6px 18px rgba(0,0,0,.16); animation: in .2s ease both; }
+.strip .ic { flex:0 0 28px; height:28px; border-radius:8px; display:inline-flex; align-items:center; justify-content:center; background:var(--redBg); color:var(--red); }
+.strip.warn .ic { background:var(--amberBg); color:var(--amber); }
+.strip.flag .ic { background:var(--chip); color:var(--muted); }
+.strip .msg { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; }
+.strip b { font-weight:600; color:var(--ink); margin-right:2px; }
+.strip .tag { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:6px; font-size:12px; font-weight:600;
+              background:var(--redBg); color:var(--redInk); border:1px solid var(--redLine); }
+.strip.warn .tag { background:var(--amberBg); color:var(--amberInk); border-color:var(--amberLine); }
+.strip.flag .tag { background:var(--chip); color:var(--ink2); border-color:var(--border); }
+.strip .go { height:30px; padding:0 12px; border-radius:8px; border:0; background:var(--accent); color:var(--onAccent); font-weight:600; font-size:13px; white-space:nowrap; }
+.strip .ghost { height:30px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:transparent; color:var(--ink); font-size:13px; white-space:nowrap; }
+.strip .ghost:hover { background:var(--chip); }
 .chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border-radius:999px; border:1px solid var(--border); background:var(--bg);
         color:var(--accent); font-size:12.5px; font-weight:600; box-shadow:0 4px 14px rgba(0,0,0,.2); animation: in .2s ease both; }
 .card { width:380px; max-width:calc(100vw - 24px); background:var(--bg); color:var(--ink); border:1px solid var(--border); border-radius:12px;
@@ -98,8 +102,20 @@ function veriLHost(id, fixed) {
     host.id = id;
     host.attachShadow({ mode: "open" }).innerHTML = `<style>${VERIL_CSS}</style><div class="t" data-root></div>`;
   }
+  veriLRoot(host).dataset.theme = veriLPageTheme();
   if (fixed) Object.assign(host.style, { position: "fixed", zIndex: "2147483646", left: "0", top: "0", display: "none" });
   return host;
+}
+/** Light or dark from the chat site's own background (ChatGPT can be dark while the OS is light). */
+function veriLPageTheme() {
+  for (const el of [document.body, document.documentElement]) {
+    const m = el && getComputedStyle(el).backgroundColor.match(/\d+(\.\d+)?/g);
+    if (m && (m.length < 4 || Number(m[3]) > 0.5)) {
+      const [r, g, b] = m.map(Number);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 ? "light" : "dark";
+    }
+  }
+  return matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 const veriLRoot = (host) => host.shadowRoot.querySelector("[data-root]");
 
@@ -419,11 +435,11 @@ function renderGuard() {
   if (!host.isConnected) document.documentElement.appendChild(host);
   const tone = guardBlocked ? "" : guardItems.some((i) => i.action === "warn") ? "warn" : "flag";
   const kinds = [...new Set(guardItems.map((i) => i.kind.toLowerCase()))];
-  const what = kinds.length > 2 ? `${kinds.slice(0, 2).join(", ")} and more` : kinds.join(" and ");
-  const lead = guardBlocked ? "Sending paused:" : tone === "warn" ? "Check before sending:" : "Noted:";
+  const tags = kinds.slice(0, 3).map((k) => `<span class="tag">${veriLEsc(k)}</span>`).join("") + (kinds.length > 3 ? `<span class="tag">+${kinds.length - 3}</span>` : "");
+  const lead = guardBlocked ? "Sending paused" : tone === "warn" ? "Check before sending" : "Noted";
   const canMask = guardPreview && guardPreview !== readPromptInputValue(guardInput);
-  veriLRoot(host).innerHTML = `<div class="strip ${tone}" role="alert">${guardBlocked ? LOCK : WARN}
-    <span class="msg"><b>${lead}</b> ${veriLEsc(what)} found</span>
+  veriLRoot(host).innerHTML = `<div class="strip ${tone}" role="alert"><span class="ic">${guardBlocked ? LOCK : WARN}</span>
+    <span class="msg"><b>${lead}</b>${tags}</span>
     ${canMask ? '<button type="button" class="go" data-mask>Mask all</button>' : ""}
     <button type="button" class="ghost" data-details>Details</button></div>`;
   veriLRoot(host).querySelector("[data-mask]")?.addEventListener("click", applyMaskAll);
@@ -507,9 +523,11 @@ async function suggest(force = false) {
   helperSource = original;
   renderHelperCard();
   try {
-    helperValue = (await rewritePromptWithLLM(original)) || optimizePromptText(original) || original;
+    // Personal data never leaves the browser for a rewrite: the helper sees the masked text.
+    const safe = maskAllText(original);
+    helperValue = (await rewritePromptWithLLM(safe)) || optimizePromptText(safe) || safe;
   } catch {
-    helperValue = optimizePromptText(original) || original;
+    helperValue = optimizePromptText(maskAllText(original)) || original;
   }
   helperBusy = false;
   renderHelperCard();

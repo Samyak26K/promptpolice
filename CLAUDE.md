@@ -13,6 +13,13 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 28: QA pass (Brave guard, every page, admin), guard redesign
+- **Brave (user's, ChatGPT):** guard bar, Mask all, Clearer prompt all work. Found: the prompt helper sent the **raw** text (email) to the server and suggested it back unmasked → `suggest()` in `content/ui.js` now sends `maskAllText()` only (checked: suggestion says `t***@example.com`, "ending in 1111").
+- **Guard strip redesigned** to match the dashboard: neutral card (`--bg`, `--border`), coloured icon tile, one small tag per kind found (max 3 + "+N"), solid accent "Mask all", outline "Details". Theme now follows the **chat page's own background** (`veriLPageTheme()`, luminance) instead of the OS, so dark ChatGPT on a light OS gets the dark strip. Checked light + dark in Edge (`scratchpad gt/guard.mjs`, mock chat). Needs an extension reload.
+- **Dashboard sweep** (16 routes incl. all admin pages × dark/light × 375/1280 px, signed in as a temporary local super admin on the local SQLite DB, never the user's password / Neon): no errors, one overflow → Settings "Full name" row 13 px too wide on phones (input now shrinks).
+- **Admin:** global policy create → users see it read-only (PATCH 404) → applied to their checks → edit → delete (dialog) all pass; `tests/live/smoke.py` against the local API **39/39**. Temp admin, its data and 11 test audit rows removed afterwards.
+- Polish: "Why this score" is a bullet list (was "1. 1 claim…"); admin Overview figure cards fit 4 per row; table headers / "just now" don't wrap; admin tabs fade at the edge on phones to hint they scroll.
+
 ## 2026-12-09 — Session 27: long question heading, adjustable built-in rules
 - **Long question heading:** `components/QuestionTitle.jsx` on the result (Check), History check and admin check pages: cut to 2 lines (3 at ≥1200 px), 22 px on phones, "Show full question" / "Show less" appears only when the text is actually cut. Phone check: score now on the first screen (heading 53 px, 238 px expanded).
 - **Built-in rules adjustable per user:** `app/services/builtin_rules.py` is the one definition (groups personal / secrets / medical, items with JS-compatible patterns and the server PII category). Users can turn a group on/off, change its action (block/warn/flag), switch single items off, add up to 30 own words; only differences are stored in `users.builtin_rules` (JSON, migration `72b89bb02906`). `GET/PUT/DELETE /api/v1/builtin-rules` (DELETE = reset).

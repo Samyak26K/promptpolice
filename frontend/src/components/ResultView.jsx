@@ -194,9 +194,9 @@ export default function ResultView({ result, prompt, response, source, platform 
       {rel?.reasons?.length > 0 && (
         <section className="box" aria-label="Why this score">
           <h2>Why this score</h2>
-          <ol className="why">
+          <ul className="why">
             {rel.reasons.map((r) => <li key={r}>{sentenceCase(r)}{/[.!?]$/.test(r) ? "" : "."}</li>)}
-          </ol>
+          </ul>
           <p className="small-note">Bands: 75 to 100 low risk, 50 to 74 medium, 0 to 49 high. A confident wrong claim, harmful language or a block policy always means high risk.</p>
         </section>
       )}
