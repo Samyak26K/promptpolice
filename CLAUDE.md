@@ -13,6 +13,11 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 25: Brave test, cache files removed, news plan discussed
+- **Removed 22 tracked `__pycache__/*.pyc` files** from git (`git rm --cached`; already in `.gitignore`, local copies untouched). Some belonged to deleted modules.
+- **Tested in the user's Brave (Claude in Chrome), live site:** extension v2.1.0 is loaded (the dashboard bridge answers a `hello` probe with `request-code`); ChatGPT: guard bar "email address and card number found", Enter blocked, Mask all → `my card **** **** **** 1111 and mail t***@example.com`, score pill "100 · VeriL: looks right" on a real answer; live Policies page shows the 3 built-in rules. Not tested by Claude: sign-in sync and "Edit policies" link (need the user's own sign-in / the side panel, which the browser tools can't open).
+- **News / recent facts:** discussed options with the user (news search as extra evidence vs a "too recent to check" label vs a web-grounded model); nothing changed yet.
+
 ## 2026-12-09 — Session 24: policies page, extension links, examples, DB doc, repo audit
 - **"Edit policies in the dashboard" opened History:** the side panel's dashboard links all went through `/link`, which always landed on `/history`. Now links carry `page` (`data-page` in `sidepanel.js` → `VERIL_DASHBOARD {page}` → `/link#code=…&page=policies`); `LinkDevice.jsx` only accepts history / policies / insights / settings. "See all" → History, "Open dashboard" → home.
 - **Built-in rules on the Policies page:** Personal data (block), Secrets (block), Medical details (warn) lived only in the extension (`BUILTIN_GUARD_RULES` in `content/ui.js`). `Policies.jsx` now shows them read-only as "Built in · always on" above your own policies (user page only, not the admin global page).
