@@ -31,6 +31,8 @@ export function AuthProvider({ children }) {
     signOut: async () => {
       await api.logout().catch(() => {});
       setToken("");
+      // Tell Google not to silently reuse the account that was just signed out.
+      window.google?.accounts?.id?.disableAutoSelect?.();
       await refresh(); // creates a fresh guest
     },
   };
