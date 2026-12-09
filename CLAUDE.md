@@ -13,6 +13,19 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-09 — Session 23: shared sign-in (dashboard ↔ extension), sign out everywhere, README
+- **Why:** the dashboard and the extension each had their own token, so signing out of one left the other signed in, which confused users (and made it look like Google sign-in was broken).
+- **Sync (same browser):** sign in on either side → the other follows; sign out on either → both go guest; a dashboard opened later catches up; the side that changed last wins (`veril.authAt` on both sides). Different browsers/devices stay independent.
+  - `chrome-extension/content/bridge.js` (new, manifest `content_scripts` only on `https://veril-26.vercel.app/*`, `http://localhost:5180/*`, `http://127.0.0.1:5180/*`, `document_start`) relays `window.postMessage` ⇄ `chrome.runtime` messages. Extension v2.1.0.
+  - `background.js`: `VERIL_SYNC_FROM_DASHBOARD` (events `signed-in` {code,userId,at}, `signed-out`, `hello` {userId,kind,at}; replies `signed-in` / `signed-out` / `request-code`), `syncToDashboards()` after side-panel sign-in/out (one link code per open dashboard tab), `DASHBOARD_TABS` list. `apiClient.js` gains `redeem`.
+  - `frontend/src/lib/extensionSync.js` (new) + `lib/auth.jsx` rewritten: announce sign-in with a link code, post sign-out, say hello after first load, apply events from the extension without echoing back.
+  - Tokens never cross: the other side redeems a one-time link code (2 min, single use) and gets its own token.
+- **Sign out everywhere:** `POST /api/v1/auth/logout-all` (`service.revoke_all_tokens`) revokes every token of the user; Settings → Account has the button (confirm dialog). Test `test_logout_all_signs_out_every_device`. **80 tests pass.**
+- **Bug fixed (old):** right after a sign-in the server retires the guest token; a request still in flight with it came back 401 and the client's retry **cleared the new signed-in token**, silently signing the user out again (likely the "Google sign-in does nothing" report). Dashboard `api/client.js` and extension `apiClient.js` now clear the token only if it is still the one that failed.
+- **Test:** `design/tools/sync_test.mjs` (Playwright + Edge, extension copy pointed at local API): 8/8 — dashboard sign-in/out → extension, extension sign-in/out → open dashboard, dashboard opened later catches up, sign out everywhere → both. Local backend → Neon is slow (several seconds per sign-in) so the test waits up to 25 s; on Render (next to Neon) it's fast. Test account deleted afterwards.
+- **README.md** rewritten (old one described the hackathon "SafeNet AI"): live links, what's in the box, local setup from a fresh clone (Windows + macOS/Linux notes), extension install + local config, tests, layout, troubleshooting. **GUIDE.md:** fresh-clone steps, teammates shouldn't share the Neon URL, super admin CLI, extension config live vs local, sync table + how it works.
+- Also earlier today: the sidebar says "Starting up, about a minute…" and retries every 5 s while the free Render server wakes; sign-out calls Google's `disableAutoSelect()`.
+
 ## 2026-12-09 — Session 22: deployed
 - **Live:** API https://veril.onrender.com (Render free web service `veril`, Singapore, `render.yaml`), dashboard https://veril-26.vercel.app (Vercel, root `frontend`, `VITE_API_BASE_URL`), database Neon `shy-butterfly-31491230`.
 - `CORS_ORIGINS` on Render = the Vercel URL (checked: allowed; localhost refused in production). Extension `config.js` points at both live URLs.

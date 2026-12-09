@@ -1,10 +1,18 @@
 {
   "manifest_version": 3,
   "name": "VeriL: AI answer checker",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Checks AI chat answers claim by claim against evidence, and warns before you send personal data.",
-  "permissions": ["activeTab", "scripting", "storage", "sidePanel", "identity"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "sidePanel",
+    "identity"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -18,9 +26,25 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content/core.js", "content/ui.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content/core.js",
+        "content/ui.js"
+      ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://veril-26.vercel.app/*",
+        "http://localhost:5180/*",
+        "http://127.0.0.1:5180/*"
+      ],
+      "js": [
+        "content/bridge.js"
+      ],
+      "run_at": "document_start"
     }
   ]
 }

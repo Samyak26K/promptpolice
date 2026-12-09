@@ -189,6 +189,42 @@ async function refreshUser() {
   }
 }
 
+// ---- Sign-in sync with the dashboard (same browser) --------------------------------------
+// content/bridge.js runs on dashboard pages. Each side keeps its own token; to sign the other side
+// in we hand over a one-time link code. "veril.authAt" = time of the last sign-in/out here;
+// when the two sides disagree, the newer one wins.
+const AT_KEY = "veril.authAt";
+const DASHBOARD_TABS = ["https://veril-26.vercel.app/*", "http://localhost:5180/*", "http://127.0.0.1:5180/*"];
+const getAuthAt = async () => Number((await chrome.storage.local.get(AT_KEY))?.[AT_KEY] || 0);
+const setAuthAt = (at = Date.now()) => chrome.storage.local.set({ [AT_KEY]: at });
+
+async function signInMessage(me) {
+  if (me?.kind !== "registered") return null;
+  const { code } = await api.linkCode();
+  return { event: "signed-in", code, userId: me.id, at: await getAuthAt() };
+}
+
+/** Tell open dashboard tabs about a sign-in/out done in the extension (one link code per tab). */
+async function syncToDashboards(signedIn) {
+  try {
+    const open = await chrome.tabs.query({ url: DASHBOARD_TABS });
+    const me = signedIn ? await refreshUser() : null;
+    for (const tab of open) {
+      const msg = signedIn ? await signInMessage(me) : { event: "signed-out", at: await getAuthAt() };
+      if (msg) chrome.tabs.sendMessage(tab.id, { type: "VERIL_SYNC_TO_DASHBOARD", msg }).catch(() => {});
+    }
+  } catch {
+    /* dashboard tabs will catch up when they next load */
+  }
+}
+
+async function localSignOut() {
+  await api.logout().catch(() => {});
+  await setToken("");
+  await refreshUser();
+  policyCache.at = 0;
+}
+
 let policyCache = { at: 0, items: [] };
 async function serverPolicies(force = false) {
   if (!force && Date.now() - policyCache.at < 5 * 60 * 1000) return policyCache.items;
@@ -320,6 +356,8 @@ const handlers = {
       await setToken(res.token);
       await refreshUser();
       policyCache.at = 0;
+      await setAuthAt();
+      syncToDashboards(true);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: errorEnvelope(e) };
@@ -368,6 +406,8 @@ const handlers = {
       await setToken(res.token);
       await refreshUser();
       policyCache.at = 0;
+      await setAuthAt();
+      syncToDashboards(true);
       return { ok: true };
     } catch (e) {
       return { ok: false, error: errorEnvelope(e) };
@@ -375,11 +415,48 @@ const handlers = {
   },
 
   async VERIL_SIGN_OUT() {
-    await api.logout().catch(() => {});
-    await setToken("");
-    await refreshUser();
-    policyCache.at = 0;
+    await localSignOut();
+    await setAuthAt();
+    syncToDashboards(false);
     return { ok: true };
+  },
+
+  // From content/bridge.js on a dashboard page. The reply (if any) is posted back to the page.
+  async VERIL_SYNC_FROM_DASHBOARD({ msg }, sender) {
+    if (!sender?.tab) return {};
+    const me = (await chrome.storage.local.get("veril.user"))?.["veril.user"] || (await refreshUser());
+    const mine = await getAuthAt();
+    if (msg.event === "signed-in" && msg.code && msg.userId !== me?.id) {
+      try {
+        const res = await api.redeem(msg.code);
+        await setToken(res.token);
+        await refreshUser();
+        policyCache.at = 0;
+        await setAuthAt(msg.at || Date.now());
+      } catch {
+        /* expired code: ignore */
+      }
+      return {};
+    }
+    if (msg.event === "signed-out") {
+      await setAuthAt(msg.at || Date.now());
+      if (me?.kind === "registered") await localSignOut();
+      return {};
+    }
+    if (msg.event === "hello") {
+      if (msg.userId === me?.id || (!mine && !msg.at)) return {};
+      if (mine >= (msg.at || 0)) {
+        // The extension changed last: the dashboard follows it.
+        if (me?.kind === "registered") return (await signInMessage(me)) || {};
+        return msg.kind === "registered" ? { event: "signed-out", at: mine } : {};
+      }
+      // The dashboard changed last: the extension follows it.
+      if (msg.kind === "registered") return { event: "request-code" };
+      await setAuthAt(msg.at);
+      if (me?.kind === "registered") await localSignOut();
+      return {};
+    }
+    return {};
   },
 
   async VERIL_REFRESH_USER() {

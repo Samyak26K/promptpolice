@@ -121,3 +121,17 @@ def test_daily_limit(monkeypatch):
     res = g.post("/api/v1/evaluate", json={"prompt": "p", "response": "r"})
     assert res.status_code == 429 and res.json()["error"]["code"] == "DAILY_LIMIT"
     assert guest_client().post("/api/v1/evaluate", json={"prompt": "p", "response": "r"}).status_code == 200
+
+
+def test_logout_all_signs_out_every_device():
+    addr = f"all-{uuid.uuid4().hex[:8]}@example.com"
+    a = guest_client()
+    a.headers["Authorization"] = "Bearer " + a.post("/api/v1/auth/register", json={"name": "All", "email": addr, "password": "correct-horse"}).json()["token"]
+    b = TestClient(app)
+    b.headers["Authorization"] = "Bearer " + b.post("/api/v1/auth/login", json={"email": addr, "password": "correct-horse"}).json()["token"]
+    code = a.post("/api/v1/auth/link-code").json()["code"]
+    c = TestClient(app)
+    c.headers["Authorization"] = "Bearer " + c.post("/api/v1/auth/link-code/redeem", json={"code": code}).json()["token"]
+    assert a.post("/api/v1/auth/logout-all").json()["signed_out_devices"] == 3
+    for cl in (a, b, c):
+        assert cl.get("/api/v1/auth/me").status_code == 401

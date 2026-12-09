@@ -117,6 +117,11 @@ async def logout(user: CurrentUser = Depends(current_user)):
     await asyncio.to_thread(service.revoke_token, user.token)
 
 
+@router.post("/auth/logout-all")
+async def logout_all(user: CurrentUser = Depends(current_user)):
+    return await asyncio.to_thread(service.revoke_all_tokens, user.id)
+
+
 @router.get("/auth/me")
 async def me(user: CurrentUser = Depends(current_user)):
     return {"id": user.id, "kind": user.kind, "email": user.email, "name": user.name, "role": user.role,

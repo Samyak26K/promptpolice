@@ -72,8 +72,13 @@ async function request(path, opts = {}, retried = false) {
     return await rawRequest(path, { ...opts, token });
   } catch (e) {
     if (e.status === 401 && needsToken && !retried && path !== "/api/v1/auth/login") {
-      setToken(""); // stale token (signed out elsewhere, database reset): new guest, retry once
-      window.dispatchEvent(new Event("veril:auth-changed"));
+      // Only forget the token if it's still the one that failed. A request sent with the old guest
+      // token can come back 401 just after a sign-in (the guest token is retired); clearing then
+      // would throw away the new signed-in token and silently sign the user out again.
+      if (getToken() === token) {
+        setToken(""); // stale token (signed out elsewhere, database reset): new guest
+        window.dispatchEvent(new Event("veril:auth-changed"));
+      }
       return request(path, opts, true);
     }
     throw e;
@@ -132,6 +137,8 @@ export const api = {
   changePassword: (current_password, new_password) => request("/api/v1/auth/password", { method: "POST", body: { current_password, new_password } }),
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "dashboard" } }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
+  logoutAll: () => request("/api/v1/auth/logout-all", { method: "POST" }),
+  linkCode: () => request("/api/v1/auth/link-code", { method: "POST" }),
   redeemLinkCode: (code) => request("/api/v1/auth/link-code/redeem", { method: "POST", body: { code, label: "dashboard" } }),
   deleteMyData: () => request("/api/v1/me/data", { method: "DELETE" }),
 };

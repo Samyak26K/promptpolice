@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ask } from "../lib/dialog";
+import { ask, confirm } from "../lib/dialog";
 import { Link } from "react-router-dom";
 import { api, getSaveChecks, setSaveChecks } from "../api/client";
 import { useAuth } from "../lib/auth";
@@ -82,7 +82,7 @@ function AccountForms({ user, refresh }) {
 }
 
 export default function Settings({ health }) {
-  const { user, signOut, refresh } = useAuth();
+  const { user, signOut, signOutEverywhere, refresh } = useAuth();
   const [theme, setTheme] = useState(readTheme);
   useEffect(() => {
     const sync = () => setTheme(readTheme());
@@ -127,8 +127,17 @@ export default function Settings({ health }) {
           {registered ? (
             <div className="rows">
               <div className="set-row" style={{ paddingTop: 0 }}>
-                <div><div className="t">{user.email}</div><div className="h">Your history, insights and policies sync with the extension.</div></div>
+                <div><div className="t">{user.email}</div><div className="h">Signing in or out here also signs the VeriL extension in this browser in or out.</div></div>
                 <button className="btn" type="button" onClick={async () => { await signOut(); toast("Signed out"); }}>Sign out</button>
+              </div>
+              <div className="set-row">
+                <div><div className="t">Sign out everywhere</div><div className="h">Signs this account out of every browser, computer and extension. Use it if you signed in on a shared or lost device.</div></div>
+                <button className="btn" type="button" onClick={async () => {
+                  const ok = await confirm({ title: "Sign out everywhere?", message: "You'll be signed out of VeriL on every browser, computer and extension, including this one.", confirmLabel: "Sign out everywhere", danger: true });
+                  if (!ok) return;
+                  await signOutEverywhere();
+                  toast("Signed out everywhere");
+                }}>Sign out everywhere</button>
               </div>
               <AccountForms user={user} refresh={refresh} />
             </div>

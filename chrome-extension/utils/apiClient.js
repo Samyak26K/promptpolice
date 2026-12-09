@@ -80,7 +80,8 @@ export async function request(path, opts = {}, retried = false) {
     return await raw(path, { ...opts, token });
   } catch (e) {
     if (e.status === 401 && token && !retried && path !== "/api/v1/auth/login") {
-      await setToken(""); // stale token: new guest, retry once
+      // Only forget it if it's still the token that failed (a sign-in may have replaced it meanwhile).
+      if ((await readToken()) === token) await setToken(""); // stale token: new guest, retry once
       return request(path, opts, true);
     }
     throw e;
@@ -98,6 +99,7 @@ export const api = {
   login: (email, password) => request("/api/v1/auth/login", { method: "POST", body: { email, password, label: "extension" } }),
   register: (email, password, name) => request("/api/v1/auth/register", { method: "POST", body: { name, email, password, label: "extension" } }),
   logout: () => request("/api/v1/auth/logout", { method: "POST" }),
+  redeem: (code) => request("/api/v1/auth/link-code/redeem", { method: "POST", body: { code, label: "extension" } }),
   providers: () => request("/api/v1/auth/providers", { timeoutMs: 8000 }),
   google: (credential) => request("/api/v1/auth/google", { method: "POST", body: { credential, label: "extension" } }),
 };

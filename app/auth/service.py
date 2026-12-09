@@ -135,6 +135,13 @@ def revoke_token(raw_token: str) -> None:
         s.execute(update(Token).where(Token.token_hash == _sha(raw_token)).values(revoked=True))
 
 
+def revoke_all_tokens(user_id: str) -> dict:
+    """Sign this user out on every device and browser (dashboard + extension)."""
+    with session_scope() as s:
+        n = s.execute(update(Token).where(Token.user_id == user_id, Token.revoked.is_(False)).values(revoked=True)).rowcount
+    return {"signed_out_devices": n}
+
+
 # ---------------------------------------------------------------- accounts
 def create_guest(label: str = "") -> dict:
     with session_scope() as s:

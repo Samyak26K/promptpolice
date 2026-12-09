@@ -2,11 +2,18 @@
 
 ## 1. Run the project from VS Code
 
-You need: **Python 3.11+**, **Node.js 18+**, **VS Code**, a Chromium browser (Chrome, Brave, Edge).
+You need: **Python 3.11+**, **Node.js 18+**, **Git**, **VS Code**, a Chromium browser (Chrome, Brave, Edge), and a free Gemini key (https://aistudio.google.com/apikey).
 
-Open the folder `D:\SafeNetAI\SafeNet-AI` in VS Code, then open a terminal (**Terminal → New Terminal**, PowerShell).
+> **Just want to use it?** Open https://veril-26.vercel.app. Nothing to install. (The free API server sleeps when idle; the first visit takes about a minute.)
 
 ### First time only
+
+New teammate? Get the code first:
+```powershell
+git clone https://github.com/Samyak26K/promptpolice.git
+cd promptpolice
+```
+Open that folder in VS Code (**File → Open Folder**), then **Terminal → New Terminal** (PowerShell) and run:
 
 ```powershell
 # backend
@@ -26,7 +33,13 @@ Fill in `.env` (never commit it):
 | `LLM_API_KEY` | your Gemini key from https://aistudio.google.com/apikey |
 | `LLM_BACKUP_PROVIDER` / `LLM_BACKUP_API_KEY` | `groq` and your Groq key (optional, used if Gemini is busy) |
 | `GOOGLE_FACT_API_KEY` | optional, adds Google Fact Check as an evidence source |
-| `DATABASE_URL` | leave empty locally (uses the file `veril.db`) |
+| `DATABASE_URL` | leave empty locally (uses the file `veril.db`). The project owner's `.env` points at Neon; teammates should **not** share that URL, use their own empty/local DB |
+| `GOOGLE_CLIENT_ID` | optional, shows "Continue with Google" (the origins `http://localhost` and `http://localhost:5180` must be allowed in Google Cloud) |
+
+Make yourself a super admin on your local database (asks for a password):
+```powershell
+.venv\Scripts\python.exe -m app.admin create-superadmin you@example.com
+```
 
 ### Every time (two terminals)
 
@@ -65,7 +78,19 @@ The backend must be running (step 1) for checks, the score pill and the side pan
 - After an answer finishes → a pill under it, e.g. **"49 · VeriL: 1 wrong claim"**. Click it to open the side panel.
 - Toolbar icon → popup with today's counts and switches.
 
-The API and dashboard addresses the extension uses are in `chrome-extension/config.js` (change them when we deploy).
+The API and dashboard addresses the extension uses are in `chrome-extension/config.js`. In git they point at the **live** site (`https://veril.onrender.com`, `https://veril-26.vercel.app`). To work against your local backend, change them to `http://127.0.0.1:8001` and `http://localhost:5180`, reload the extension, and **change them back before committing**.
+
+### Signing in is shared between the dashboard and the extension (same browser)
+
+| You do | What happens |
+|---|---|
+| Sign in on the dashboard (email or Google) | the extension signs in to the same account within a few seconds |
+| Sign in in the side panel | any open dashboard tab switches to that account; a dashboard opened later catches up |
+| Sign out on either side | both go back to guest mode |
+| Settings → **Sign out everywhere** | every browser, computer and extension signed in to the account is signed out (`POST /auth/logout-all`) |
+| Different browsers / computers | stay independent (like Gmail); use Sign out everywhere |
+
+How: `chrome-extension/content/bridge.js` runs only on dashboard pages (`https://veril-26.vercel.app`, `http://localhost:5180`) and passes `window.postMessage` events between the page (`frontend/src/lib/extensionSync.js`, used by `lib/auth.jsx`) and the extension's background script. **Tokens never cross over:** to sign the other side in we hand it a one-time link code (2 minutes, single use, same as "View in dashboard"), and each side gets its own token. Each side stores `veril.authAt` (time of its last sign-in/out); when a dashboard page loads it says "hello" and the side that changed last wins. A new dashboard address must be added to `matches` in `manifest.json` and to `DASHBOARD_TABS` in `background.js`. Tested with `design/tools/sync_test.mjs` (8/8).
 
 ## 3. The database — what we store and how
 
