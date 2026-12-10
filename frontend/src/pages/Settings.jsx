@@ -1,3 +1,4 @@
+import PasswordInput from "../components/PasswordInput.jsx";
 import { useEffect, useState } from "react";
 import { ask, confirm } from "../lib/dialog";
 import { Link } from "react-router-dom";
@@ -71,9 +72,9 @@ function AccountForms({ user, refresh }) {
       <form className="set-row" onSubmit={savePassword} style={{ alignItems: "flex-start" }}>
         <div><div className="t">Password</div><div className="h">Changing it signs you out on your other devices (this one stays signed in).</div></div>
         <div style={{ display: "grid", gap: 8, width: 220 }}>
-          <input className="input" type="password" style={{ height: 36 }} placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" aria-label="Current password" />
-          <input className="input" type="password" style={{ height: 36 }} placeholder="New password (8+)" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" aria-label="New password" required />
-          <input className="input" type="password" style={{ height: 36 }} placeholder="Repeat new password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" aria-label="Repeat new password" required />
+          <PasswordInput style={{ height: 36 }} placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" aria-label="Current password" />
+          <PasswordInput style={{ height: 36 }} placeholder="New password (8+)" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" aria-label="New password" required />
+          <PasswordInput style={{ height: 36 }} placeholder="Repeat new password" value={pw.again} onChange={(e) => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" aria-label="Repeat new password" required />
           <button className="btn" type="submit" disabled={busy}>Change password</button>
         </div>
       </form>
@@ -147,7 +148,7 @@ export default function Settings({ health }) {
                 <div className="t">Guest</div>
                 <div className="h">Your checks are saved to this browser's private guest account. Sign in to keep them and see them in the extension too.</div>
               </div>
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                 <Link className="btn primary" to="/signin">Sign in</Link>
                 <Link className="btn" to="/signin?mode=register">Create account</Link>
               </div>

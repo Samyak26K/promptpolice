@@ -1,3 +1,4 @@
+import PasswordInput from "../../components/PasswordInput.jsx";
 import { useEffect, useState } from "react";
 import { ask, confirm } from "../../lib/dialog";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -94,7 +95,7 @@ export default function AdminUser() {
           }}>
             <label>Full name<input className="input" value={fullName} onChange={(e) => setFullName(e.target.value)} maxLength={80} placeholder="First and last name" autoComplete="off" /></label>
             <label>Email<input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="off" /></label>
-            <label>New password<input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to keep it" autoComplete="new-password" /></label>
+            <label>New password<PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Leave empty to keep it" autoComplete="new-password" /></label>
             <button className="btn primary" type="submit" disabled={busy} style={{ height: 38 }}>Save changes</button>
           </form>
           <p className="muted" style={{ fontSize: 13, margin: "10px 0 0" }}>{u.kind === "guest" ? "Adding an email and password turns this guest into a registered account." : "A new password signs the user out on every device. Passwords are stored hashed; nobody can see the old one."}</p>

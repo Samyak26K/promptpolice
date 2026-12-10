@@ -23,7 +23,7 @@ const BUILTIN_GUARD_RULES = [
   {
     name: "Secrets",
     builtin: true,
-    rules: ["account number", "acc no", "credit card", "debit card", "password", "api key", "token", "auth", "private key", "secret"],
+    rules: ["account number", "acc no", "credit card", "debit card", "\\b(?:pas+w(?:or)?d|pwd)\\b", "api key", "token", "auth", "private key", "secret"],
     action: "block",
   },
   { name: "Medical details", builtin: true, rules: ["patient", "diagnosis", "prescription", "medical record", "PHI"], action: "warn" },
@@ -331,8 +331,11 @@ async function setInputText(el, text) {
 }
 
 /** Repeatedly mask the strongest match until nothing maskable is left (same masking as the old "Add Mask"). */
+// "password: hunter2", "pwd = x", "api key: abc" (typos like "passsword" too): the value after the label is hidden.
+const SECRET_VALUE = /\b(pas+w(?:or)?d|pwd|passcode|pin|api[ _-]?key|token|secret|private[ _-]?key)\s*[:=]\s*(\S+(?: \S+)?)/gi;
+
 function maskAllText(text) {
-  let out = text;
+  let out = text.replace(SECRET_VALUE, (m, label) => `${label}: [hidden]`);
   for (let i = 0; i < 12; i++) {
     const hit = evaluateRealtimePolicies(out, guardPolicies()).find((e) => e.detected && e.matchedText);
     if (!hit) break;
@@ -519,8 +522,14 @@ async function suggest(force = false) {
   const original = readPromptInputValue(guardInput);
   if (!original) return;
   if (!force && original === helperSource && helperValue) return renderHelperCard();
-  helperBusy = true;
   helperSource = original;
+  // While the guard is blocking, a rewrite would only reword the sensitive request: ask to remove it first.
+  if (guardBlocked) {
+    helperBusy = false;
+    helperValue = "";
+    return renderHelperCard();
+  }
+  helperBusy = true;
   renderHelperCard();
   try {
     // Personal data never leaves the browser for a rewrite: the helper sees the masked text.
@@ -556,20 +565,22 @@ function renderHelperCard() {
     <header>${SPARK}<span>Clearer prompt</span><button type="button" class="x" aria-label="Close" data-close>×</button></header>
     <div class="body">
       <div class="lbl">Yours</div><div class="old">${veriLEsc(helperSource)}</div>
+      ${guardBlocked && !helperBusy ? `<div class="new loading">Mask or remove the personal data and secrets first (use <b>Mask all</b>). VeriL doesn't rewrite them or send them anywhere.</div>` : `
       <div class="lbl">Suggested</div><div class="new ${helperBusy ? "loading" : ""}">${helperBusy ? "Writing a clearer version…" : veriLEsc(helperValue)}</div>
       <div class="row">
         <button type="button" class="primary" data-use ${helperBusy ? "disabled" : ""}>Use this</button>
         <button type="button" class="sec" data-copy ${helperBusy ? "disabled" : ""}>Copy</button>
         <button type="button" class="sec" data-again aria-label="Suggest another" title="Suggest another" ${helperBusy ? "disabled" : ""}>↻</button>
-      </div>
+      </div>`}
     </div></section>`;
   const root = veriLRoot(host);
   root.querySelector("[data-close]").onclick = closeHelper;
-  root.querySelector("[data-use]").onclick = () => {
+  const use = root.querySelector("[data-use]");
+  if (use) use.onclick = () => {
     setInputText(guardInput, helperValue);
     closeHelper();
   };
-  root.querySelector("[data-copy]").onclick = async () => {
+  if (root.querySelector("[data-copy]")) root.querySelector("[data-copy]").onclick = async () => {
     try {
       await navigator.clipboard.writeText(helperValue);
       root.querySelector("[data-copy]").textContent = "Copied";
@@ -577,7 +588,7 @@ function renderHelperCard() {
       /* ignore */
     }
   };
-  root.querySelector("[data-again]").onclick = () => suggest(true);
+  if (root.querySelector("[data-again]")) root.querySelector("[data-again]").onclick = () => suggest(true);
   placeAbove(host, guardInput, guardItems.length ? 52 : 10, true);
 }
 

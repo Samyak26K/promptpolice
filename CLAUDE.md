@@ -13,6 +13,19 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-10 — Session 30: live QA, guard "Details" fixed, secrets never reach the prompt helper
+- **"Details" on the guard bar did nothing** (user, Brave): `VERIL_OPEN_PANEL` awaited `storage.session.set` before `chrome.sidePanel.open`, so the click's user gesture was lost and Chrome/Brave refused silently. Now `open()` is called first. Real-click test in Edge: old code no panel, new code opens `sidepanel.html`.
+- **Clearer prompt showed the password** ("passsword : samyak @123"): the Secrets rule only knew the exact word "password", and masking hid only the email. Now:
+  - The password rule is `(?:pas+w(?:or)?d|pwd)` (typos, passwd, pwd; not "passage") in both `builtin_rules.py` and the offline fallback in `ui.js`.
+  - `maskAllText` first hides the value after password/pwd/pin/api key/token/secret/private key labels (`password: [hidden]`).
+  - While the guard is blocking, the helper doesn't rewrite at all: it says "Mask or remove the personal data and secrets first". Checked in Edge.
+- **Live QA (Render + Vercel, guest):** Tavily answers on the live API (Tesla CEO correct from web_search, merger talks true 100, "completed merger" 45 high, invented story too recent 74 medium, Mona Lisa 100; 2.7–6.8 s). Dashboard: example check, Copy report / Check again / New check, history search, insights, policy add / toggle / edit / delete, built-in rule edit + reset, theme switch, admin as guest ("Admins only"), sign-in page with Google: all pass.
+- Layout sweep of the live dashboard (7 pages x 320/375/768/1024/1440 px x dark/light, headless Edge): no script errors; only overflow was Settings > Account guest buttons at 320 px (6 px), now they wrap.
+- **Show/hide password:** `components/PasswordInput.jsx` (eye button) on sign-in, Settings password change, admin New account and Account details; side panel sign-in has the same toggle (`data-pw-eye` in `sidepanel.js`).
+- **Super admin QA in the user's Brave (live, their own sign-in):** Overview 7/30/90 days; Users search + paging; New account -> edit name, daily limit, suspend/unsuspend, sign out all, role change, delete (temporary qa-temp account, removed); All checks filter + open a check; global policy add/toggle/edit/delete; Audit log records each action. Not clicked: admin Settings Save / Clean up (would change live settings or delete guests).
+- **Extension in Brave (ChatGPT):** helper refuses to rewrite while secrets are present; Mask all gives `t***@example.com passsword: [hidden]`. The guard tag shows only "email address" until the new password rule is deployed to Render.
+- Extension changes need a reload in brave://extensions. 91 tests pass.
+
 ## 2026-12-09 — Session 29: news and recent facts (web search + "Too recent to check")
 - **Why:** claims about today's news came back "unclear (basis: none)" (Wikipedia and the model's knowledge are dated), so news answers scored ~58–68. A newer model alone wouldn't help: every model has a cutoff.
 - **Gemini grounding ruled out:** tested with the project key: Search grounding on `gemini-3.5-flash-lite` → 429 quota (not in the free tier for Gemini 3+), and 2.5 models are closed to new users. Mediastack (100/month) skipped.

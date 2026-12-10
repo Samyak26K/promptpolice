@@ -482,3 +482,10 @@ table td.num { white-space: nowrap; }
   /* admin tabs scroll sideways on phones: fade the edge so it's clear there's more */
   .tabs { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); padding-right: 32px; }
 }
+
+/* Password show/hide */
+.pw-field { position: relative; display: block; width: 100%; min-width: 0; }
+.pw-field .input { width: 100%; padding-right: 40px; }
+.pw-eye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+.pw-eye:hover { color: var(--ink); background: var(--chip, rgba(127,127,127,.12)); }
+.pw-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -1,3 +1,4 @@
+import PasswordInput from "../components/PasswordInput.jsx";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Logo } from "../App";
@@ -80,7 +81,7 @@ export default function SignIn() {
         </label>
         <label className="field">
           <span>Password</span>
-          <input className="input" type="password" autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} minLength={registering ? 8 : undefined} required />
+          <PasswordInput autoComplete={registering ? "new-password" : "current-password"} value={password} onChange={(e) => setPassword(e.target.value)} minLength={registering ? 8 : undefined} required />
           {registering && <small>At least 8 characters.</small>}
         </label>
         {error && <p className="notice error" role="alert">{error}</p>}

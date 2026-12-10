@@ -37,7 +37,8 @@ GROUPS: list[dict[str, Any]] = [
         "name": "Secrets",
         "action": "block",
         "items": [
-            {"id": w.replace(" ", "_"), "label": w, "pattern": re.escape(w), "server": None}
+            # password also catches common typos and short forms (passsword, passwd, pwd)
+            {"id": w.replace(" ", "_"), "label": w, "pattern": r"\b(?:pas+w(?:or)?d|pwd)\b" if w == "password" else re.escape(w), "server": None}
             for w in ["account number", "acc no", "credit card", "debit card", "password", "api key", "token", "auth", "private key", "secret"]
         ],
     },

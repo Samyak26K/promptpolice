@@ -1,3 +1,4 @@
+import PasswordInput from "../../components/PasswordInput.jsx";
 import { useEffect, useState } from "react";
 import { UserPlus } from "lucide-react";
 import { useAuth } from "../../lib/auth";
@@ -75,7 +76,7 @@ export default function AdminUsers() {
           }}>
             <label>Full name<input className="input" required maxLength={80} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="First and last name" autoComplete="off" /></label>
             <label>Email<input className="input" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@example.com" autoComplete="off" /></label>
-            <label>Password<input className="input" type="password" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8+ characters" autoComplete="new-password" /></label>
+            <label>Password<PasswordInput required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8+ characters" autoComplete="new-password" /></label>
             <label>Role
               <select className="select" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
                 <option value="user">User</option>

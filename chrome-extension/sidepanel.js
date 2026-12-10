@@ -1,4 +1,16 @@
 // VeriL side panel: checking / result / what VeriL read / typing guard / recent checks / settings / empty / problems / sign in.
+const EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.4 10.4 0 0 1 12 19C5.5 19 2 12 2 12a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/></svg>';
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-pw-eye]");
+  if (!b) return;
+  const input = b.parentElement.querySelector("input");
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  b.innerHTML = show ? EYE_OFF : EYE;
+  b.setAttribute("aria-label", show ? "Hide password" : "Show password");
+  b.title = b.getAttribute("aria-label");
+});
 const app = document.getElementById("app");
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => ({ ok: false }));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -279,7 +291,7 @@ function signinView() {
     <form id="signin" style="display:flex;flex-direction:column;gap:10px;margin-top:4px">
       ${reg ? '<label class="field"><span>Full name</span><input type="text" name="name" autocomplete="name" maxlength="80" placeholder="Your name" required></label>' : ""}
       <label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" placeholder="you@example.com" required></label>
-      <label class="field"><span>Password</span><input type="password" name="password" autocomplete="${reg ? "new-password" : "current-password"}" ${reg ? 'minlength="8"' : ""} required></label>
+      <label class="field"><span>Password</span><span class="pw-field"><input type="password" name="password" autocomplete="${reg ? "new-password" : "current-password"}" ${reg ? 'minlength="8"' : ""} required><button type="button" class="pw-eye" data-pw-eye aria-label="Show password" title="Show password">${EYE}</button></span></label>
       ${signin.error ? `<p class="err" role="alert">${esc(signin.error)}</p>` : ""}
       <button class="btn primary" type="submit" ${signin.busy ? "disabled" : ""}>${reg ? "Create account" : "Sign in"}</button></form>
     <p class="muted" style="margin:0;text-align:center">${reg ? "Already have an account?" : "New here?"} <a href="#" data-mode>${reg ? "Sign in" : "Create an account"}</a></p>

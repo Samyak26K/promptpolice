@@ -287,9 +287,11 @@ const handlers = {
 
   async VERIL_OPEN_PANEL(msg, sender) {
     const tabId = sender.tab?.id ?? msg.tabId;
-    if (msg.view) await chrome.storage.session.set({ "veril.panelView": { view: msg.view, at: Date.now() } }).catch(() => {});
+    // open() must be the first call: any await before it loses the user's click and Chrome/Brave refuse silently.
+    const opening = chrome.sidePanel.open({ tabId });
+    if (msg.view) chrome.storage.session.set({ "veril.panelView": { view: msg.view, at: Date.now() } }).catch(() => {});
     try {
-      await chrome.sidePanel.open({ tabId });
+      await opening;
       return { ok: true };
     } catch (e) {
       return { ok: false, error: errorEnvelope(e) };
