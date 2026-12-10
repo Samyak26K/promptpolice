@@ -92,27 +92,18 @@ async def optimize_prompt(
 ) -> PromptOptimizeResponse:
     check_daily_limit(user.id, user.daily_limit)
     optimizer_instruction = """
-You are an expert AI prompt engineer.
-
-Your task is to rewrite the user's prompt to make it significantly more effective for AI systems.
+Rewrite the user's prompt so an AI assistant can answer it well. Make it clearer, not longer.
 
 Rules:
-- Improve clarity, specificity, and completeness
-- Expand vague queries into meaningful, answerable prompts
-- Add necessary context if missing
-- Convert short or unclear input into a well-structured instruction
-- Keep the original intent EXACTLY the same
-- Do NOT repeat the original prompt
-- Do NOT explain anything
-- Output ONLY the improved prompt
-- Do NOT output meta labels, wrappers, or template headers (for example: Role:, Task:, Context:, Constraints:, Output format:)
-- Return a natural, polished prompt sentence or paragraph only
-
-If the input is too short or unclear:
--> intelligently expand it into a proper question or task
+- Keep the user's intent, facts, language and voice ("I", "my"). Never add details they didn't give (reasons, names, dates, urgency, numbers).
+- Fix spelling and grammar, remove filler, and turn fragments into a clear question or instruction.
+- Add at most ONE short hint, and only when it clearly helps the answer: for example "in simple terms", "with a code example", "as a table", "under 150 words".
+- If the prompt is already clear, return it unchanged or almost unchanged.
+- Keep it short: at most about 1.5 times the original length, and under 40 words unless the original is longer.
+- Output only the rewritten prompt: no explanations, labels or templates (no "Role:", "Task:", "Context:").
 
 Return strictly valid JSON using this exact schema:
-{"optimized_prompt": "<improved prompt>"}
+{"optimized_prompt": "<rewritten prompt>"}
 
 User input:
 """
