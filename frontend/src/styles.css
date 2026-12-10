@@ -28,18 +28,18 @@
 }
 
 :root[data-theme="light"] {
-  --bg: #ffffff;
-  --side: #f7f7f5;
-  --box: #ffffff;
-  --border: #e7e7e4;
+  --bg: #f6f4ef;
+  --side: #eeebe4;
+  --box: #fcfbf8;
+  --border: #e2ded5;
   --ink: #2b2f33;
   --ink-2: #4a4f55;
-  --muted: #6f747a;
-  --chip: #f6f6f4;
-  --active: #ececea;
-  --track: #e8e8e5;
-  --quote: #f7f7f5;
-  --field: #fbfbfa;
+  --muted: #5f6369;
+  --chip: #efece6;
+  --active: #e6e2da;
+  --track: #e4e0d8;
+  --quote: #f1eee8;
+  --field: #faf8f4;
   --accent: #2563c9;
   --on-accent: #ffffff;
   --red: #b23a31;

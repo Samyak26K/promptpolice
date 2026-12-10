@@ -7,15 +7,15 @@
 }
 /* light: by system unless dark was picked, or when light was picked (sun/moon button, data-theme on <html>) */
 :root[data-theme="light"] {
-  --bg: #ffffff; --border: #e7e7e4; --ink: #2b2f33; --ink2: #4a4f55; --muted: #6f747a; --chip: #f1f1ef; --field: #fbfbfa;
-  --track: #e8e8e5; --skeleton: #f1f1ef; --quote: #f7f7f5; --accent: #2563c9; --onAccent: #ffffff; --off: #d5d5d1;
+  --bg: #f6f4ef; --border: #e2ded5; --ink: #2b2f33; --ink2: #4a4f55; --muted: #5f6369; --chip: #efece6; --field: #fcfbf8;
+  --track: #e4e0d8; --skeleton: #ece9e2; --quote: #f1eee8; --accent: #2563c9; --onAccent: #ffffff; --off: #d3cec4;
   --red: #b23a31; --redBg: #fbe9e7; --green: #2f6e4b; --greenBg: #e7f2eb; --amber: #8a5a0b; --amberBg: #fbf0d8;
   color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) {
-    --bg: #ffffff; --border: #e7e7e4; --ink: #2b2f33; --ink2: #4a4f55; --muted: #6f747a; --chip: #f1f1ef; --field: #fbfbfa;
-    --track: #e8e8e5; --skeleton: #f1f1ef; --quote: #f7f7f5; --accent: #2563c9; --onAccent: #ffffff; --off: #d5d5d1;
+    --bg: #f6f4ef; --border: #e2ded5; --ink: #2b2f33; --ink2: #4a4f55; --muted: #5f6369; --chip: #efece6; --field: #fcfbf8;
+    --track: #e4e0d8; --skeleton: #ece9e2; --quote: #f1eee8; --accent: #2563c9; --onAccent: #ffffff; --off: #d3cec4;
     --red: #b23a31; --redBg: #fbe9e7; --green: #2f6e4b; --greenBg: #e7f2eb; --amber: #8a5a0b; --amberBg: #fbf0d8;
     color-scheme: light;
   }

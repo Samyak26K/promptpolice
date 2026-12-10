@@ -38,9 +38,9 @@ const VERIL_CSS = `
      --red:#F0776B; --redBg:#2A1B1A; --redLine:#5A2C27; --redInk:#F0B3AA; --amber:#E5B454; --amberBg:#2A2416; --amberLine:#4F4120; --amberInk:#EBCF8F;
      --green:#5CC28D; --greenBg:#18261D; --greenLine:#23432F; --greenInk:#9FDDBB; --chip:#24262A; }
 .t[data-theme="light"] {
-  --bg:#FFFFFF; --border:#E7E7E4; --ink:#2B2F33; --ink2:#4A4F55; --muted:#6F747A; --field:#FBFBFA; --accent:#2563C9; --onAccent:#FFFFFF;
+  --bg:#FCFBF8; --border:#E2DED5; --ink:#2B2F33; --ink2:#4A4F55; --muted:#5F6369; --field:#F6F4EF; --accent:#2563C9; --onAccent:#FFFFFF;
        --red:#B23A31; --redBg:#FBE9E7; --redLine:#F1C7C2; --redInk:#8E2C25; --amber:#8A5A0B; --amberBg:#FBF0D8; --amberLine:#EBD7A8; --amberInk:#6E4808;
-       --green:#2F6E4B; --greenBg:#E7F2EB; --greenLine:#C5E0CF; --greenInk:#24553A; --chip:#F1F1EF; }
+       --green:#2F6E4B; --greenBg:#E7F2EB; --greenLine:#C5E0CF; --greenInk:#24553A; --chip:#EFECE6; }
 button { font: inherit; cursor: pointer; }
 button:active { transform: scale(.97); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
