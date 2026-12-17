@@ -1,4 +1,4 @@
-import { currentTheme, setThemeChoice, watchTheme } from "./utils/theme.js";
+import { currentTheme, setThemeChoice, updateThemeButtons, watchTheme } from "./utils/theme.js";
 // Same light/dark choice as the side panel and the dashboard.
 const SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
 const MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a6.5 6.5 0 0 0 11 11z"/></svg>';
@@ -76,7 +76,7 @@ app.addEventListener("click", async (e) => {
   if (!t) return;
   if (t.hasAttribute("data-theme-toggle")) {
     await setThemeChoice(currentTheme() === "dark" ? "light" : "dark");
-    return render();
+    return updateThemeButtons(SUN, MOON);
   }
   if (t.hasAttribute("data-check")) {
     note = "";
@@ -111,7 +111,7 @@ async function load() {
 }
 
 chrome.runtime.onMessage.addListener((m) => m?.type === "VERIL_TAB_UPDATED" && load());
-watchTheme(() => render());
+watchTheme(() => updateThemeButtons(SUN, MOON));
 render();
 load();
 send({ type: "VERIL_HEALTH" }).then((r) => {

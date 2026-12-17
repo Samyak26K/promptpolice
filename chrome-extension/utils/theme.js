@@ -32,3 +32,13 @@ export function watchTheme(onChange) {
     if (area === "local" && ch[PREF_KEY]?.newValue) { paint(ch[PREF_KEY].newValue.choice); onChange?.(); }
   });
 }
+
+/** Update only the sun/moon button(s), so a theme change never rebuilds the page (typed text stays). */
+export function updateThemeButtons(sun, moon) {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  for (const b of document.querySelectorAll("[data-theme-toggle]")) {
+    b.innerHTML = next === "light" ? sun : moon;
+    b.setAttribute("aria-label", `Switch to ${next} theme`);
+    b.title = `Switch to ${next} theme`;
+  }
+}

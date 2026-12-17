@@ -21,6 +21,7 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 - **Brave test (user's browser, dev dashboard):** found and fixed 2 bugs.
   - **Old bridge left in open tabs after an extension reload** threw "Extension context invalidated". `bridge.js` now checks `chrome.runtime.id` and stays quiet; those tabs need a refresh.
   - **A second dashboard tab didn't repaint:** tabs share localStorage, so it already held the newer time. `startThemeSync` now remembers what *this* tab last showed.
+  - **Side panel sign-in form cleared on a theme change:** a theme change rebuilt the whole panel (`render()`), wiping typed email/password (also with the panel's own sun/moon). Now `updateThemeButtons()` (`utils/theme.js`) only swaps the sun/moon icon and label in the side panel and popup; colours change through CSS. Test `scratchpad gt/formkeep.mjs` 14/14: typed email + password kept after switching from the dashboard, popup, the panel's own button and Match my device; icons/labels right; navigation fine; no errors. `themesync.mjs` still 13/13.
   - After the fixes: switch in one tab → another tab follows through the extension (dark and light), Match my device → both tabs "system" (device dark), a fresh tab gets the extension's current choice, no console errors. Popup / side panel clicks were made by the user (the browser tools can't open extension pages); their changes reached the open dashboard.
 
 ## 2026-12-10 — Session 32: warm Paper light theme
