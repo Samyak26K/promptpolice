@@ -29,3 +29,27 @@ export function onExtensionMessage(handler) {
   window.addEventListener("message", listener);
   return () => window.removeEventListener("message", listener);
 }
+
+/**
+ * Light/dark sync: tell the extension our theme choice on load; when it answers (or the user
+ * switches in the side panel / popup) with a newer choice, apply it here without echoing back.
+ */
+export function startThemeSync(applyTheme) {
+  const read = () => ({
+    choice: localStorage.getItem("veril.theme") || "dark",
+    at: Number(localStorage.getItem("veril.themeAt") || 0),
+  });
+  // Remember what THIS tab last showed: other dashboard tabs share localStorage, so it may
+  // already hold the newer time even though this tab hasn't repainted yet.
+  let shown = read().at;
+  window.addEventListener("veril:theme", () => { shown = read().at; });
+  const announce = () => postToExtension({ event: "theme", ...read() });
+  onExtensionMessage((m) => {
+    if (m.event === "ready") announce();
+    else if (m.event === "theme" && ["dark", "light", "system"].includes(m.choice) && (m.at || 0) > shown) {
+      shown = m.at;
+      applyTheme(m.choice, { at: m.at, share: false });
+    }
+  });
+  announce();
+}

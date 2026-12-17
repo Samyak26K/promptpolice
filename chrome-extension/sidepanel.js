@@ -1,3 +1,4 @@
+import { currentTheme, setThemeChoice, watchTheme } from "./utils/theme.js";
 // VeriL side panel: checking / result / what VeriL read / typing guard / recent checks / settings / empty / problems / sign in.
 const EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.4 10.4 0 0 1 12 19C5.5 19 2 12 2 12a18.5 18.5 0 0 1 5.06-5.94M9.9 4.24A9.1 9.1 0 0 1 12 4c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/></svg>';
@@ -31,17 +32,7 @@ chrome.runtime.sendMessage({ type: "VERIL_GOOGLE_AVAILABLE" }).then((r) => {
   if (view === "signin") render();
 }).catch(() => {});
 
-// Light/dark: follows the system until the user picks one (saved for the side panel and popup).
-const THEME_KEY = "veril.panelTheme";
-function currentTheme() {
-  return document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-}
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  try { localStorage.setItem(THEME_KEY, t); } catch { /* ignore */ }
-}
-try { const saved = localStorage.getItem(THEME_KEY); if (saved) document.documentElement.dataset.theme = saved; } catch { /* ignore */ }
-
+// Light/dark: one choice shared with the popup and the dashboard (utils/theme.js).
 const ICON = {
   logo: '<svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="currentColor"/><path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   clock: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
@@ -399,7 +390,7 @@ app.addEventListener("click", async (e) => {
     return;
   }
   if (t.hasAttribute("data-theme-toggle")) {
-    setTheme(currentTheme() === "dark" ? "light" : "dark");
+    setThemeChoice(currentTheme() === "dark" ? "light" : "dark");
     render();
     return;
   }
@@ -493,3 +484,5 @@ setInterval(() => state?.entry?.status === "checking" && view === "main" && rend
 render();
 openPendingView().then(load);
 send({ type: "VERIL_REFRESH_USER" }).then(load);
+
+watchTheme(() => render());

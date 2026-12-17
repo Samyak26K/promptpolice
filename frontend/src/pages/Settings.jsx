@@ -1,4 +1,5 @@
 import PasswordInput from "../components/PasswordInput.jsx";
+import { postToExtension } from "../lib/extensionSync";
 import { useEffect, useState } from "react";
 import { ask, confirm } from "../lib/dialog";
 import { Link } from "react-router-dom";
@@ -16,15 +17,18 @@ function readTheme() {
   }
 }
 
-export function applyTheme(choice) {
+export function applyTheme(choice, { at = Date.now(), share = true } = {}) {
   const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches;
   document.documentElement.dataset.theme = choice === "light" ? "light" : choice === "system" ? (dark ? "dark" : "light") : "dark";
   try {
     localStorage.setItem("veril.theme", choice);
+    localStorage.setItem("veril.themeAt", String(at));
   } catch {
     /* ignore */
   }
   window.dispatchEvent(new Event("veril:theme"));
+  // Same choice for the VeriL extension in this browser (lib/extensionSync.js).
+  if (share) postToExtension({ event: "theme", choice, at });
 }
 
 function AccountForms({ user, refresh }) {

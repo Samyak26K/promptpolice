@@ -13,6 +13,16 @@ Design changes go in `design.md`; tokens/components in `design_system.md`.
 
 ---
 
+## 2026-12-17 — Session 33: one light/dark theme for dashboard, side panel and popup
+- **Why:** the popup had no theme button, and the dashboard (`veril.theme`) and extension (`veril.panelTheme`) kept separate choices, so one could be dark and the other light.
+- **Popup:** sun/moon button in the header (same as the side panel); spacing tightened (body 12/14 px, gap 10, switch rows 7 px) so it is 600 px, no scrollbar.
+- **One choice:** `chrome-extension/utils/theme.js` keeps it in `chrome.storage.local "veril.themePref"` = {choice dark|light|system, at}; side panel and popup repaint live on change (`localStorage veril.panelTheme` stays as a first-paint copy). `content/bridge.js` passes `{event:"theme", choice, at}` both ways with open dashboard tabs; newest `at` wins. Dashboard: `applyTheme(choice, {at, share})` saves `veril.themeAt` and tells the extension; `startThemeSync()` (`lib/extensionSync.js`, started in `main.jsx`) announces on load and applies newer choices without echoing. "Match my device" syncs too. The guard bar on chat sites still follows the chat page. No new permissions; without the extension nothing changes.
+- **Test** (headless Edge, `scratchpad gt/themesync.mjs`, dev dashboard on 5180): dashboard → popup, popup → dashboard + side panel (Settings shows Dark pressed), side panel → dashboard, Match my device → panel follows device, a dashboard opened later catches up, popup fits in both themes, no page errors: 13/13. Screenshots `design/screenshots/light-paper/extension/popup-toggle-*.png`. Extension needs a reload.
+- **Brave test (user's browser, dev dashboard):** found and fixed 2 bugs.
+  - **Old bridge left in open tabs after an extension reload** threw "Extension context invalidated". `bridge.js` now checks `chrome.runtime.id` and stays quiet; those tabs need a refresh.
+  - **A second dashboard tab didn't repaint:** tabs share localStorage, so it already held the newer time. `startThemeSync` now remembers what *this* tab last showed.
+  - After the fixes: switch in one tab → another tab follows through the extension (dark and light), Match my device → both tabs "system" (device dark), a fresh tab gets the extension's current choice, no console errors. Popup / side panel clicks were made by the user (the browser tools can't open extension pages); their changes reached the open dashboard.
+
 ## 2026-12-10 — Session 32: warm Paper light theme
 - **Why:** the light theme was pure white page + white cards: glaring, and cards didn't stand apart. Showed 3 tones on a real result page (A Paper warm, B Mist cool, C Stone soft; design/screenshots/light-tones); the user picked **A Paper**.
 - **Dashboard** (styles.css light tokens): bg #f6f4ef, cards #fcfbf8, sidebar #eeebe4, border #e2ded5, chip #efece6, active #e6e2da, track #e4e0d8, quote #f1eee8, field #faf8f4; muted text #6f747a -> #5f6369 so it stays >= 4.5:1 on cream (was 3.96 on the sidebar). Ink/accent/red/green/amber unchanged (all >= 4.7:1).

@@ -5,6 +5,8 @@ import App from "./App";
 import { AuthProvider } from "./lib/auth";
 import "./styles.css";
 import { startSlidePills } from "./lib/slidePills.js";
+import { startThemeSync } from "./lib/extensionSync";
+import { applyTheme } from "./pages/Settings";
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
@@ -16,3 +18,4 @@ ReactDOM.createRoot(document.getElementById("root")).render(
   </React.StrictMode>,
 );
 startSlidePills();
+startThemeSync(applyTheme);

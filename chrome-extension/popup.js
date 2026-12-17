@@ -1,5 +1,7 @@
-// Same light/dark choice as the side panel.
-try { const t = localStorage.getItem("veril.panelTheme"); if (t) document.documentElement.dataset.theme = t; } catch { /* ignore */ }
+import { currentTheme, setThemeChoice, watchTheme } from "./utils/theme.js";
+// Same light/dark choice as the side panel and the dashboard.
+const SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>';
+const MOON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a6.5 6.5 0 0 0 11 11z"/></svg>';
 // VeriL toolbar popup: status, latest answer + Check now, today's counts, quick switches, open side panel / dashboard.
 const app = document.getElementById("app");
 const send = (msg) => chrome.runtime.sendMessage(msg).catch(() => ({ ok: false }));
@@ -46,10 +48,12 @@ function render() {
   const s = state?.settings || {};
   const user = state?.user;
   const reg = user?.kind === "registered";
+  const next = currentTheme() === "dark" ? "light" : "dark";
   app.innerHTML = `
     <header class="head"><div class="brand"><svg width="22" height="22" viewBox="0 0 26 26" aria-hidden="true"><rect width="26" height="26" rx="6" fill="currentColor"/><path d="M7.5 13.5l3.6 3.6 7.4-8.2" fill="none" stroke="var(--bg)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>VeriL</div>
-      <span class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px"><span class="dot ${health && !up ? "off" : ""}" style="${health && !up ? "background:var(--red)" : ""}"></span>${!health ? "Connecting…" : up ? "Working" : "Offline"}</span></header>
-    <div class="body" style="padding:14px 16px;gap:14px">
+      <span class="muted" style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;margin-left:auto"><span class="dot ${health && !up ? "off" : ""}" style="${health && !up ? "background:var(--red)" : ""}"></span>${!health ? "Connecting…" : up ? "Working" : "Offline"}</span>
+      <button class="icon-btn" data-theme-toggle aria-label="Switch to ${next} theme" title="Switch to ${next} theme">${next === "light" ? SUN : MOON}</button></header>
+    <div class="body" style="padding:12px 14px;gap:10px">
       <div class="box" style="display:flex;align-items:center;gap:10px;padding:10px 12px">
         ${supported ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16v.01"/></svg>'}
         <span><b style="font-weight:600">${esc(site || "This page")}</b><span class="muted">${supported ? " is supported" : site ? ": use Check now" : ""}</span></span></div>
@@ -61,7 +65,7 @@ function render() {
       <div class="list" style="padding:0">${TOGGLES.map(([k, t, h]) => `<label class="set"><span><b>${t}</b><span>${h}</span></span>
         <span class="switch"><input type="checkbox" role="switch" data-set="${k}" ${s[k] ? "checked" : ""} aria-label="${t}"><span></span></span></label>`).join("")}</div>
     </div>
-    <footer class="foot" style="padding:12px 16px">
+    <footer class="foot" style="padding:10px 14px">
       <div class="row"><button class="btn primary grow" data-panel>Open side panel</button><button class="btn grow" data-dash>Dashboard</button></div>
       <div class="acct"><span class="who">${reg ? esc(user.email) : "Guest"} · ${state?.today?.checked || 0} today</span>${reg ? "" : '<a href="#" data-signin>Sign in to sync</a>'}</div>
     </footer>`;
@@ -70,6 +74,10 @@ function render() {
 app.addEventListener("click", async (e) => {
   const t = e.target.closest("button, a");
   if (!t) return;
+  if (t.hasAttribute("data-theme-toggle")) {
+    await setThemeChoice(currentTheme() === "dark" ? "light" : "dark");
+    return render();
+  }
   if (t.hasAttribute("data-check")) {
     note = "";
     const res = await send({ type: "VERIL_CHECK", tabId: state?.tabId });
@@ -103,6 +111,7 @@ async function load() {
 }
 
 chrome.runtime.onMessage.addListener((m) => m?.type === "VERIL_TAB_UPDATED" && load());
+watchTheme(() => render());
 render();
 load();
 send({ type: "VERIL_HEALTH" }).then((r) => {
